@@ -35,11 +35,11 @@ Both modes ask you to choose a database backend. SQLite is the default.
 
 For server databases, Credena generates a password and connects over loopback TCP. Choose an installation where the `credena` database and account names are available. Credena also needs PHP 8.3+ in the PHP 8 series with `intl`, `mbstring`, `openssl`, `xmlwriter`, and `pdo` in both CLI and FPM.
 
-The installer deploys to `/opt/credena`, creates the administrator interactively, and adds a dedicated PHP-FPM pool. In alongside mode, enter matching IPs at the bind prompt if the Registrar site uses an explicit Caddy `bind` directive. The installer backs up `/etc/caddy/Caddyfile`, appends a marked Credena block, validates the full configuration including imports, and reloads Caddy. If the reload fails, it restores the original file unless it detects a concurrent edit. The backup path appears in the installer output.
+Choose the administrator’s sign-in email before confirming the installation, or accept `admin@<hostname>`. After confirmation, the installer creates the `admin` account with a generated password, copies Credena to `/opt/credena`, and adds a dedicated PHP-FPM pool. The output includes the email and password for the first sign-in. In alongside mode, enter matching IPs at the bind prompt if the Registrar site uses an explicit Caddy `bind` directive. The installer backs up `/etc/caddy/Caddyfile`, appends a marked Credena block, validates the full configuration including imports, and reloads Caddy. If the reload fails, it restores the original file unless it detects a concurrent edit. The backup path appears in the installer output.
 
 Open `https://<hostname>/login` once Caddy has issued the certificate. Set the SMTP options in `/opt/credena/.env` for self-registration and password reset. Back up that file and your selected SQLite, MariaDB/MySQL, or PostgreSQL database.
 
-This installer is for a fresh Credena deployment. If provisioning reached `/opt/credena` before an error, the installer retains the application and its data for recovery. Check the installer output and the Caddy and PHP-FPM journals before resuming configuration.
+This installer is for a fresh Credena deployment. To retry an interrupted install where Caddy is already running and `/opt/credena` has yet to be created, choose **Reuse existing Caddy**. If service configuration fails after publishing `/opt/credena`, the installer reports the failed step, prints the admin credentials, and retains the application and its data for recovery. Check the installer output and the Caddy and PHP-FPM journals before resuming configuration.
 
 ## Manual Caddy configuration
 
