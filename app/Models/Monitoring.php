@@ -1,0 +1,96 @@
+<?php
+
+namespace App\Models;
+
+use InvalidArgumentException;
+use PDO;
+use PDOException;
+
+final class Monitoring extends Store
+{
+    public const SOURCES = [
+        'registrar_csv' => 'Registrar CSV',
+        'registrar_api' => 'Registrar JSON API',
+        'registry_czds' => 'Registry CZDS',
+    ];
+    public const PAGE_SIZE = 50;
+
+    public function settings(): ?array
+    {
+        try {
+            return $this->row('SELECT source, registry_tlds, csv_imported_at, revision FROM monitoring_settings WHERE id = 1');
+        } catch (PDOException $error) {
+            $missingTable = in_array($error->getCode(), ['42S02', '42P01'], true)
+                || ($error->getCode() === 'HY000' && str_contains($error->getMessage(), 'no such table: monitoring_settings'));
+            if (!$missingTable) {
+                throw $error;
+            }
+            return null;
+        }
+    }
+
+    public function page(string $search, int $page): array
+    {
+        $where = ' FROM monitored_domains d JOIN monitoring_settings s ON s.id = 1 AND s.source = d.source';
+        $params = [];
+        if ($search !== '') {
+            $where .= ' WHERE d.domain LIKE ?';
+            $params[] = '%' . $search . '%';
+        }
+        $total = (int) $this->query('SELECT COUNT(*)' . $where, $params)->fetchColumn();
+        $pages = max(1, (int) ceil($total / self::PAGE_SIZE));
+        $page = min($page, $pages);
+        $offset = ($page - 1) * self::PAGE_SIZE;
+        $limit = self::PAGE_SIZE;
+        $domains = $this->rows('SELECT d.domain' . $where . " ORDER BY d.domain LIMIT $limit OFFSET $offset", $params);
+        return compact('domains', 'total', 'page', 'pages', 'offset');
+    }
+
+    public function selectSource(string $source, ?string $tlds, int $revision): void
+    {
+        if ($source === 'registry_czds') {
+            $this->updateSettings('source = ?, registry_tlds = ?', [$source, $tlds], $revision);
+            return;
+        }
+        $this->updateSettings('source = ?', [$source], $revision);
+    }
+
+    public function replaceCsv(iterable $domains, int $revision): int
+    {
+        return $this->transaction(function () use ($domains, $revision) {
+            $source = 'registrar_csv';
+            $this->updateSettings('source = ?, csv_imported_at = ?', [$source, time()], $revision);
+            $this->query('DELETE FROM monitored_domains WHERE source = ?', [$source]);
+            $ignoreDuplicate = $this->pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql'
+                ? ' ON DUPLICATE KEY UPDATE domain = monitored_domains.domain'
+                : ' ON CONFLICT (source, domain) DO NOTHING';
+            $batch = [];
+            foreach ($domains as $domain) {
+                $batch[] = $source;
+                $batch[] = $domain;
+                if (count($batch) === 400) {
+                    $this->insertDomains($batch, $ignoreDuplicate);
+                    $batch = [];
+                }
+            }
+            if ($batch) {
+                $this->insertDomains($batch, $ignoreDuplicate);
+            }
+            return (int) $this->query('SELECT COUNT(*) FROM monitored_domains WHERE source = ?', [$source])->fetchColumn();
+        });
+    }
+
+    private function insertDomains(array $batch, string $ignoreDuplicate): void
+    {
+        $values = implode(',', array_fill(0, intdiv(count($batch), 2), '(?,?)'));
+        $this->query("INSERT INTO monitored_domains (source, domain) VALUES $values" . $ignoreDuplicate, $batch);
+    }
+
+    private function updateSettings(string $assignments, array $params, int $revision): void
+    {
+        if (!$this->query("UPDATE monitoring_settings SET $assignments, revision = revision + 1 WHERE id = 1 AND revision = ?",
+            [...$params, $revision])->rowCount()) {
+            throw new InvalidArgumentException('Monitoring settings changed. Review the current settings and try again.');
+        }
+    }
+}

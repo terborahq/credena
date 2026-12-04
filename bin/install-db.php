@@ -2,17 +2,25 @@
 
 try {
     require dirname(__DIR__) . '/bootstrap/database.php';
-    $schema = match ($driver) {
-        'sqlite' => ['SQLite', 'INTEGER PRIMARY KEY AUTOINCREMENT', 'INTEGER', 'INTEGER'],
-        'mysql' => ['MySQL', 'BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY', 'BIGINT UNSIGNED', 'INT UNSIGNED'],
-        'pgsql' => ['PostgreSQL', 'BIGSERIAL PRIMARY KEY', 'BIGINT', 'INTEGER'],
-    };
-    [$file, $id, $foreignId, $userId] = $schema;
-    $sql = file_get_contents(dirname(__DIR__) . "/database/$file.sql")
-        . "\n" . strtr(file_get_contents(dirname(__DIR__) . '/database/cases.sql'), [
-            '{{id}}' => $id, '{{user_id}}' => $userId, '{{foreign_id}}' => $foreignId,
-            '{{evidence_text}}' => $driver === 'mysql' ? 'MEDIUMTEXT' : 'TEXT',
-        ]);
+    $monitoringSql = file_get_contents(dirname(__DIR__) . '/database/monitoring.sql');
+    $upgrade = ($argv[1] ?? '') === '--upgrade';
+    if ($upgrade) {
+        $pdo->query('SELECT id FROM users WHERE 1 = 0');
+        $sql = $monitoringSql;
+    } else {
+        $schema = match ($driver) {
+            'sqlite' => ['SQLite', 'INTEGER PRIMARY KEY AUTOINCREMENT', 'INTEGER', 'INTEGER'],
+            'mysql' => ['MySQL', 'BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY', 'BIGINT UNSIGNED', 'INT UNSIGNED'],
+            'pgsql' => ['PostgreSQL', 'BIGSERIAL PRIMARY KEY', 'BIGINT', 'INTEGER'],
+        };
+        [$file, $id, $foreignId, $userId] = $schema;
+        $sql = file_get_contents(dirname(__DIR__) . "/database/$file.sql")
+            . "\n" . strtr(file_get_contents(dirname(__DIR__) . '/database/cases.sql'), [
+                '{{id}}' => $id, '{{user_id}}' => $userId, '{{foreign_id}}' => $foreignId,
+                '{{evidence_text}}' => $driver === 'mysql' ? 'MEDIUMTEXT' : 'TEXT',
+            ]);
+        $sql .= "\n" . $monitoringSql;
+    }
     if ($driver === 'mysql') {
         // Explicit foreign keys keep older MySQL and MariaDB versions consistent.
         $sql = preg_replace(
@@ -31,7 +39,7 @@ try {
         $pdo->exec($sql);
         $pdo->commit();
     }
-    fwrite(STDOUT, "Credena schema installed.\n");
+    fwrite(STDOUT, $upgrade ? "Credena schema upgraded.\n" : "Credena schema installed.\n");
 } catch (Throwable $error) {
     if (isset($pdo) && $pdo->inTransaction()) {
         $pdo->rollBack();

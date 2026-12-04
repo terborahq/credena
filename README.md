@@ -42,6 +42,28 @@ Self-registered users verify their address and await approval. Administrators ca
 
 Authenticator apps are supported. To enable passkeys, set `WEB_AUTHN_ENABLED=true`, configure `APP_URL` and `APP_DOMAIN`, and set `WEBAUTHN_DUMMY_SECRET` to a random value such as the output of `php -r 'echo bin2hex(random_bytes(32)), PHP_EOL;'`.
 
+## Monitored domains
+
+On the first administrator sign-in, open Settings to choose a workspace source and prepare the domain inventory. For a registrar, upload the full portfolio as a UTF-8 CSV. Use one domain per line or a `domain` column in a CSV with headers. Commas, semicolons, and tabs are supported. Each successful import replaces the previous CSV inventory and activates it. Names are normalized to DNS format and duplicates are removed. The Domains tab displays the active inventory to approved users.
+
+Registry CZDS and registrar JSON API are planned sources. Settings records the source choice and registry TLDs. Selecting a planned source preserves any previous CSV import so that it can be reactivated in Settings. The monitoring workers will use the inventory in a subsequent release.
+
+### Upgrade an existing installation
+
+After updating the application files, apply the additive database upgrade. For SQLite or PostgreSQL, run the following as the application user from the updated checkout, using its existing `.env`.
+
+```sh
+php bin/install-db.php --upgrade
+```
+
+For installations where the MariaDB/MySQL application account has read and write privileges only, apply the same SQL with the database administrator account. For a MariaDB installation created by the installer, run the following from the updated checkout.
+
+```sh
+sudo mariadb credena < database/monitoring.sql
+```
+
+For CSV uploads up to 32 MiB on existing installations, set `upload_max_filesize` to `32M` and `post_max_size` to `34M` in the Credena PHP-FPM pool and reload PHP-FPM. Fresh installations set these values automatically.
+
 ## PDF reports
 
 The Reports tab exports PDFs for an inclusive UTC period or the current open and pending queue. Filter by exact domains, TLD, and assignment. Approved users can report on the shared case queue, and administrators can select any assignee. Period reports include discoveries, actions, and feed sightings within the selected period, alongside current case status and domain assessment. Scope-wide monitoring coverage is displayed when monitoring runs have recorded it. See the [ICANN Specification 11(3)(b) reporting advisory](https://www.icann.org/en/contracted-parties/advisories/documents/advisory-new-gtld-registry-agreement-specification-11-3b-08-06-2017-en).

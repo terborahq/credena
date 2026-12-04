@@ -1,0 +1,64 @@
+{% extends 'layouts/app.twig' %}
+{% set nav = 'domains' %}
+{% set pageTitle = 'Domains' %}
+{% import 'partials/icons.twig' as i %}
+{% block content %}
+<div class="page-heading">
+  <div><h1>Domains</h1><p>Browse the domain inventory configured for abuse monitoring.</p></div>
+  <a class="btn btn-outline-primary" href="{{ route('settings') }}">{{ i.icon('settings') }} Monitoring settings</a>
+</div>
+{% if error %}<div class="alert alert-danger" role="alert">{{ error }}</div>{% endif %}
+<section class="card">
+  <div class="card-header d-flex flex-wrap justify-content-between gap-3">
+    <div>
+      <h2 class="card-title">{{ settings.source ? sources[settings.source] : 'Domain inventory' }}</h2>
+      {% if settings.source == 'registrar_csv' and settings.csv_imported_at is not null %}
+      <div class="small text-secondary mt-1">Imported {{ settings.csv_imported_at|date('Y-m-d H:i', 'UTC') }} UTC</div>
+      {% elseif settings.source == 'registry_czds' %}
+      <div class="small text-secondary mt-1">TLDs · {{ settings.registry_tlds }}</div>
+      {% endif %}
+    </div>
+    {% if settings.source == 'registrar_csv' and (total or search or error) %}
+    <form class="d-flex flex-wrap gap-2" method="get" action="{{ route('domains') }}">
+      <input class="form-control w-auto" type="search" name="q" value="{{ search }}" placeholder="Search domains" aria-label="Search domains" maxlength="253">
+      <button class="btn btn-outline-primary" type="submit">Search</button>
+      {% if search %}<a class="btn btn-ghost-secondary" href="{{ route('domains') }}">Clear</a>{% endif %}
+    </form>
+    {% endif %}
+  </div>
+  {% if domains %}
+  <div class="table-responsive">
+    <table class="table card-table table-vcenter">
+      <thead><tr><th scope="col">Domain name</th></tr></thead>
+      <tbody>{% for entry in domains %}<tr><td class="text-break"><span class="font-monospace">{{ entry.domain }}</span></td></tr>{% endfor %}</tbody>
+    </table>
+  </div>
+  <div class="card-footer d-flex flex-wrap align-items-center justify-content-between gap-2">
+    <span class="text-secondary">{{ (offset + 1)|number_format }}–{{ (offset + domains|length)|number_format }} of {{ total|number_format }} domains</span>
+    {% if pages > 1 %}
+    <nav class="btn-list align-items-center" aria-label="Domain pages">
+      {% if page > 1 %}<a class="btn btn-outline-secondary btn-sm" rel="prev" href="{{ route('domains', {}, {q:search,page:page - 1}) }}">Previous</a>{% endif %}
+      <span class="small text-secondary">Page {{ page|number_format }} of {{ pages|number_format }}</span>
+      {% if page < pages %}<a class="btn btn-outline-secondary btn-sm" rel="next" href="{{ route('domains', {}, {q:search,page:page + 1}) }}">Next</a>{% endif %}
+    </nav>
+    {% endif %}
+  </div>
+  {% else %}
+  <div class="empty-state">
+    <div class="empty-icon bg-teal-lt">{{ i.icon('globe') }}</div>
+    {% if settings is null %}
+    <h3>Domain inventory is unavailable</h3><p>Apply the Credena database upgrade to enable monitoring settings.</p>
+    {% elseif settings.source is null %}
+    <h3>Choose a monitoring source</h3><p>Workspace administrators can set up the inventory in Settings.</p>
+    {% elseif settings.source == 'registry_czds' or settings.source == 'registrar_api' %}
+    <h3>{{ sources[settings.source] }} integration planned</h3><p>The inventory will populate when this integration is available.</p>
+    {% elseif search %}
+    <h3>No matching domains</h3><p>Try searching for another name or part of a name.</p>
+    {% else %}
+    <h3>No domains imported yet</h3><p>Workspace administrators can upload a registrar inventory in Settings.</p>
+    {% if auth.admin %}<a class="btn btn-primary" href="{{ route('settings') }}#registrar-csv">{{ i.icon('settings') }} Configure CSV import</a>{% endif %}
+    {% endif %}
+  </div>
+  {% endif %}
+</section>
+{% endblock %}
