@@ -4,7 +4,7 @@
     "type": "project",
     "license": "AGPL-3.0-only",
     "require": {
-        "php": "^8.3",
+        "php": "^8.4",
         "ext-intl": "*",
         "ext-mbstring": "*",
         "ext-openssl": "*",
@@ -13,6 +13,7 @@
         "argora/tabler-assets": "^1.4",
         "bacon/bacon-qr-code": "^3.0.1",
         "bjeavons/zxcvbn-php": "^1.4.2",
+        "dragonofmercy/phppdf": "^1.12.5",
         "lbuchs/webauthn": "^2.2",
         "nyholm/psr7": "^1.8.2",
         "nyholm/psr7-server": "^1.1",
@@ -31,7 +32,7 @@
     },
     "config": {
         "sort-packages": true,
-        "platform": {"php": "8.3.0"}
+        "platform": {"php": "8.4.0"}
     },
     "scripts": {
         "post-install-cmd": ["@assets"],

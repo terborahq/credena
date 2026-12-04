@@ -30,8 +30,7 @@ final class Statistics extends Store
             . ' GROUP BY e.action_type, e.outcome ORDER BY total DESC, label, e.outcome', $tld === '' ? $range : [...$range, $tld, $tld]);
 
         $runScope = $tld === '' ? '' : ' AND scope_name = ?';
-        $coverage = $this->row("SELECT COUNT(*) AS runs, SUM(domains_reviewed) AS reviewed, SUM(domains_failed) AS failed
-            FROM monitoring_runs WHERE finished_at >= ? AND finished_at < ? AND status IN ('completed','partial','failed')" . $runScope, $params);
+        $coverage = $this->monitoringCoverage($from, $until, $tld);
         $runCounts = $this->rows("SELECT status AS label, COUNT(*) AS total FROM monitoring_runs
             WHERE finished_at >= ? AND finished_at < ?" . $runScope . ' GROUP BY status ORDER BY label', $params);
         // Group days in UTC the same way across all supported databases.
@@ -49,6 +48,13 @@ final class Statistics extends Store
             'cases' => array_sum(array_column($categories, 'total')),
             'actionCount' => array_sum(array_column($actions, 'total')),
         ];
+    }
+
+    public function monitoringCoverage(int $from, int $until, string $tld): array
+    {
+        $runScope = $tld === '' ? '' : ' AND scope_name = ?';
+        return $this->row("SELECT COUNT(*) AS runs, SUM(domains_reviewed) AS reviewed, SUM(domains_failed) AS failed
+            FROM monitoring_runs WHERE finished_at >= ? AND finished_at < ? AND status IN ('completed','partial','failed')" . $runScope, $tld === '' ? [$from, $until] : [$from, $until, $tld]);
     }
 
     public function caseDomains(int $from, int $until, string $tld): iterable

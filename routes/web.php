@@ -6,6 +6,7 @@ use App\Controllers\CasesController;
 use App\Controllers\EvidenceController;
 use App\Controllers\HomeController;
 use App\Controllers\ProfileController;
+use App\Controllers\ReportsController;
 use App\Controllers\ShareController;
 use App\Controllers\StatisticsController;
 use App\Controllers\UsersController;
@@ -33,6 +34,8 @@ $app->group('', function ($routes) {
     $routes->post('/cases/{reference:CR-[A-F0-9]{12}}/change/{operation:[a-z-]+}', CasesController::class . ':change')->setName('case.change');
     $routes->get('/cases/{reference:CR-[A-F0-9]{12}}/domains/{domain:[0-9]+}', EvidenceController::class . ':show')->setName('domain');
     $routes->post('/cases/{reference:CR-[A-F0-9]{12}}/domains/{domain:[0-9]+}/{operation:[a-z-]+}', EvidenceController::class . ':change')->setName('domain.change');
+    $routes->get('/reports', ReportsController::class . ':index')->setName('reports');
+    $routes->post('/reports/pdf', ReportsController::class . ':download')->setName('reports.pdf');
     $routes->get('/statistics', StatisticsController::class . ':index')->setName('statistics');
     $routes->get('/statistics/report.csv', StatisticsController::class . ':export')->setName('statistics.export');
     $routes->get('/profile', ProfileController::class . ':index')->setName('profile');

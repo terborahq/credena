@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "395db11edf05b939be2436291efdb879",
+    "content-hash": "b0788934b38a4cfc50de2fe5100e83cd",
     "packages": [
         {
             "name": "argora/tabler-assets",
@@ -196,6 +196,58 @@
             },
             "time": "2025-09-16T12:23:56+00:00",
             "published-time": "2025-09-16T12:25:04+00:00"
+        },
+        {
+            "name": "dragonofmercy/phppdf",
+            "version": "v1.12.5",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/dragonofmercy/php-pdf.git",
+                "reference": "937df45076e6548a82d19b32513f9045d6fecd11"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/dragonofmercy/php-pdf/zipball/937df45076e6548a82d19b32513f9045d6fecd11",
+                "reference": "937df45076e6548a82d19b32513f9045d6fecd11",
+                "shasum": ""
+            },
+            "require": {
+                "ext-mbstring": "*",
+                "ext-openssl": "*",
+                "ext-zlib": "*",
+                "php": "^8.4"
+            },
+            "require-dev": {
+                "phpstan/phpstan": "^2.0",
+                "phpunit/phpunit": "^11.0",
+                "symfony/process": "^7.0"
+            },
+            "suggest": {
+                "ext-gd": "Decode WebP images (fallback) and JPEGs inside an SVG <filter> region",
+                "ext-imagick": "Decode WebP images (preferred backend)"
+            },
+            "type": "library",
+            "autoload": {
+                "psr-4": {
+                    "DragonOfMercy\\PhpPdf\\": "src/"
+                }
+            },
+            "notification-url": "https://packagist.org/downloads/",
+            "license": [
+                "MIT"
+            ],
+            "description": "Modern PHP library for PDF generation.",
+            "keywords": [
+                "pdf",
+                "pdf-generation",
+                "pdf-writer"
+            ],
+            "support": {
+                "issues": "https://github.com/dragonofmercy/php-pdf/issues",
+                "source": "https://github.com/dragonofmercy/php-pdf/tree/v1.12.5"
+            },
+            "time": "2026-10-27T06:21:29+00:00",
+            "published-time": "2026-10-27T06:21:34+00:00"
         },
         {
             "name": "graham-campbell/result-type",
@@ -2404,7 +2456,7 @@
     "prefer-stable": false,
     "prefer-lowest": false,
     "platform": {
-        "php": "^8.3",
+        "php": "^8.4",
         "ext-intl": "*",
         "ext-mbstring": "*",
         "ext-openssl": "*",
@@ -2413,7 +2465,7 @@
     },
     "platform-dev": {},
     "platform-overrides": {
-        "php": "8.3.0"
+        "php": "8.4.0"
     },
     "plugin-api-version": "2.11.0"
 }

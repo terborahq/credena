@@ -4,6 +4,7 @@ namespace App\Controllers;
 
 use App\Lib\Input;
 use App\Models\Catalog;
+use App\Models\Domains;
 use App\Models\Statistics;
 use Nyholm\Psr7\Stream;
 use Psr\Http\Message\ResponseInterface as Response;
@@ -71,15 +72,7 @@ final class StatisticsController extends Controller
         if ($until <= $from || $until - $from > 366 * 86400) {
             throw new \InvalidArgumentException('Choose a reporting period of 1–366 days.');
         }
-        $rawTld = Input::text($query['tld'] ?? null, 'TLD', 63, false);
-        $tld = '';
-        if ($rawTld !== null) {
-            $domain = idn_to_ascii(ltrim($rawTld, '.'), IDNA_NONTRANSITIONAL_TO_ASCII | IDNA_USE_STD3_RULES, INTL_IDNA_VARIANT_UTS46);
-            if (!$domain || !preg_match('/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/iD', $domain)) {
-                throw new \InvalidArgumentException('Enter a valid TLD, such as example.');
-            }
-            $tld = strtolower($domain);
-        }
+        $tld = Domains::tld($query['tld'] ?? null);
         return compact('from', 'until', 'start', 'end', 'tld');
     }
 }
