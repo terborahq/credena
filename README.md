@@ -4,7 +4,7 @@ Credena is a self-hosted Tabler panel for DNS abuse case management at registrie
 
 ## Install
 
-For a new VPS or an existing Namingo Registrar server, use the [interactive VPS installer](deploy/README.md).
+Use the [interactive Caddy installer](deploy/README.md) on a new VPS or an existing Namingo Registrar server. The new VPS mode installs the latest stable Caddy package from Caddy’s official repository.
 
 **Requirements:** PHP 8.3 or newer in the PHP 8 series, Composer 2, PHP extensions `intl`, `mbstring`, `openssl`, `xmlwriter`, and the PDO extension for your database. Credena ships with schemas for SQLite, MySQL/MariaDB and PostgreSQL. For MySQL/MariaDB or PostgreSQL, create an empty database and grant the application database user permission to install its schema.
 
@@ -32,7 +32,7 @@ php -S localhost:8080 -t public bin/router.php
 
 Open [http://localhost:8080](http://localhost:8080) and sign in with the administrator you created.
 
-For a deployment, set `APP_URL` to the public HTTPS origin and `APP_DOMAIN` to its hostname. Serve Credena at the root of a dedicated virtual host with **`public/` as the document root**. Route requests for missing files to `public/index.php`. Keep `.env`, the database and `var/` outside the document root. The PHP process needs write access to `var/` for sessions, Twig cache and the default SQLite database. Standard Apache rewrite rules are included in `public/.htaccess`. On Nginx, use `try_files $uri $uri/ /index.php?$query_string;` in `location /` and send `/index.php` to PHP-FPM.
+For a manual deployment, set `APP_URL` to the public HTTPS origin and `APP_DOMAIN` to its hostname. Use a dedicated Caddy site with **`public/` as the document root** and point Caddy's `php_fastcgi` directive at your PHP-FPM socket. The [deployment guide](deploy/README.md#manual-caddy-configuration) has a site block you can adapt. Keep `.env`, the database and `var/` outside the document root. The PHP process needs write access to `var/` for sessions, Twig cache and the default SQLite database.
 
 ### Email and accounts
 

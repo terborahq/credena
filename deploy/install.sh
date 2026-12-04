@@ -36,6 +36,26 @@ native_php_version() {
   esac
 }
 
+install_caddy_repository() (
+  local keyring=/usr/share/keyrings/caddy-stable-archive-keyring.gpg
+  local repository=https://dl.cloudsmith.io/public/caddy/stable
+  local key_dir
+  key_dir=$(mktemp -d)
+  trap 'rm -rf -- "$key_dir"' EXIT
+
+  curl --fail --silent --show-error --location --retry 3 "$repository/gpg.key" -o "$key_dir/caddy.asc"
+  gpg --batch --dearmor --output "$key_dir/caddy.gpg" "$key_dir/caddy.asc"
+  install -m 0644 "$key_dir/caddy.gpg" "$keyring"
+  printf 'deb [signed-by=%s] %s/deb/debian any-version main\n' "$keyring" "$repository" |
+    install -m 0644 /dev/stdin /etc/apt/sources.list.d/caddy-stable.list
+  # Prefer Caddy's stable package over the distro copy, even with a configured target release.
+  install -m 0644 /dev/stdin /etc/apt/preferences.d/credena-caddy <<'APT'
+Package: caddy
+Pin: origin dl.cloudsmith.io
+Pin-Priority: 1000
+APT
+)
+
 render_caddy() {
   local hostname=$1
   shift
@@ -52,9 +72,7 @@ ${bind_line}    root * $APP_DIR/public
         env HTTPS on
     }
     encode zstd gzip
-    file_server {
-        hide .htaccess
-    }
+    file_server
     header {
         -Server
         Strict-Transport-Security "max-age=31536000"
@@ -230,11 +248,13 @@ main() (
   case $mode in
     1)
       php_version=$(native_php_version "$ID" "$VERSION_ID") || fail 'New VPS mode supports Debian 13, Ubuntu 24.04 and Ubuntu 26.04.'
-      for service in caddy nginx apache2; do
-        if systemctl is-active --quiet "$service"; then
-          fail "$service is already running. Choose alongside mode for an existing Caddy server."
-        fi
-      done
+      if systemctl is-active --quiet caddy.service; then
+        fail 'Caddy is already running. Choose alongside mode to reuse it.'
+      fi
+      if command -v ss >/dev/null; then
+        listeners=$(ss -H -ltn '( sport = :80 or sport = :443 )')
+        [[ -z $listeners ]] || fail 'TCP port 80 or 443 is already in use. Free those ports before choosing new VPS mode.'
+      fi
       database=sqlite
       ;;
     2)
@@ -292,7 +312,10 @@ main() (
   umask 027
   if [[ $mode == 1 ]]; then
     apt-get update
-    DEBIAN_FRONTEND=noninteractive apt-get install -y ca-certificates composer caddy unzip \
+    DEBIAN_FRONTEND=noninteractive apt-get install -y ca-certificates curl gpg
+    install_caddy_repository
+    apt-get -o APT::Update::Error-Mode=any update
+    DEBIAN_FRONTEND=noninteractive apt-get install -y composer caddy unzip \
       "php$php_version-cli" "php$php_version-fpm" "php$php_version-intl" "php$php_version-mbstring" \
       "php$php_version-sqlite3" "php$php_version-xml"
     check_caddy_service

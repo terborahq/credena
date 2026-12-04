@@ -12,8 +12,8 @@ Use a dedicated DNS name such as `abuse.example.com`. Point its A and any AAAA r
 
 | Mode | Prerequisites and behavior |
 | --- | --- |
-| New VPS | Debian 13, Ubuntu 24.04 or Ubuntu 26.04 with systemd. Installs Caddy, Composer, PHP-FPM and PHP extensions from the configured package repositories. Uses an SQLite database under `/opt/credena/var`. |
-| Alongside Namingo Registrar | Debian or Ubuntu with the existing Caddy service using `/etc/caddy/Caddyfile`, Composer 2, and an active PHP-FPM service. Choose a running PHP version at the prompt. Uses a separate `credena` database and local account when MariaDB and its PHP driver are available. Otherwise uses SQLite when its driver is enabled. This mode uses the installed packages. |
+| New VPS | Debian 13, Ubuntu 24.04 or Ubuntu 26.04 with systemd. Installs the latest stable Caddy package from [Caddy’s official APT repository](https://caddyserver.com/docs/install#debian-ubuntu-raspbian). Installs Composer, PHP-FPM and PHP extensions from the configured OS repositories. Uses an SQLite database under `/opt/credena/var`. |
+| Alongside Namingo Registrar | Debian or Ubuntu with the existing Caddy service using `/etc/caddy/Caddyfile`, Composer 2, and an active PHP-FPM service. Choose a running PHP version at the prompt. Uses a separate `credena` database and local account when MariaDB and its PHP driver are available. Otherwise uses SQLite when its driver is enabled. This mode reuses the running Caddy service and installed packages. |
 
 Credena needs PHP 8.3+ in the PHP 8 series, including `intl`, `mbstring`, `openssl`, `xmlwriter`, `pdo`, and the selected database extension. The corresponding Debian and Ubuntu packages include `php<VERSION>-intl`, `php<VERSION>-mbstring`, `php<VERSION>-xml`, and either `php<VERSION>-mysql` or `php<VERSION>-sqlite3`. Enable the extensions in both CLI and FPM. MariaDB provisioning uses local root socket access and a separate account that connects over loopback TCP.
 
@@ -22,3 +22,29 @@ The installer deploys to `/opt/credena`, creates the administrator interactively
 Open `https://<hostname>/login` once Caddy has issued the certificate. Set the SMTP options in `/opt/credena/.env` for self-registration and password reset. Back up that file, any SQLite data under `/opt/credena/var`, or the separate MariaDB database if selected.
 
 This installer is for a fresh Credena deployment. If provisioning reached `/opt/credena` before an error, the installer retains the application and its data for recovery. Check the installer output and the Caddy and PHP-FPM journals before resuming configuration.
+
+## Manual Caddy configuration
+
+If you install Credena manually, install Caddy from its [official stable repository](https://caddyserver.com/docs/install#debian-ubuntu-raspbian). Add a site block using your hostname, Credena's public directory and the socket for your PHP-FPM pool.
+
+```caddyfile
+abuse.example.com {
+    root * /opt/credena/public
+    php_fastcgi unix//run/php/credena.sock {
+        env HTTPS on
+    }
+    encode zstd gzip
+    file_server
+    header {
+        -Server
+        Strict-Transport-Security "max-age=31536000"
+    }
+}
+```
+
+Back up `/etc/caddy/Caddyfile` before editing it. Validate the complete file before reloading Caddy.
+
+```sh
+sudo caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+sudo systemctl reload caddy
+```
