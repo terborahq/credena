@@ -1,0 +1,46 @@
+{% extends 'layouts/app.twig' %}
+{% set nav = 'feeds' %}
+{% set pageTitle = 'Feeds' %}
+{% import 'partials/icons.twig' as i %}
+{% block content %}
+<div class="page-heading">
+  <div><h1>Feeds</h1><p>Review the threat feeds available to the monitoring worker and their latest run results.</p></div>
+  <a class="btn btn-outline-primary" href="{{ route('settings') }}">{{ i.icon('settings') }} Monitoring settings</a>
+</div>
+<div class="row row-cards">
+  {% for feed in feeds %}
+  <div class="col-lg-6">
+    <section class="card h-100">
+      <div class="card-header d-flex flex-wrap justify-content-between gap-2">
+        <div class="d-flex align-items-center gap-2">
+          <span class="metric-icon bg-teal-lt">{{ i.icon('signal') }}</span>
+          <div><h2 class="card-title">{{ feed.name }}</h2><span class="text-secondary small">{{ feed.key }}</span></div>
+        </div>
+        <span class="badge {{ feed.ready ? 'bg-teal-lt text-teal' : 'bg-yellow-lt text-yellow' }}">{{ feed.ready ? 'Configured' : 'Setup required' }}</span>
+      </div>
+      <div class="card-body">
+        <p class="text-secondary">{{ feed.configuration }}</p>
+        {% if feed.run %}
+        {% set run = feed.run %}
+        {% set colors = {completed:'teal',partial:'yellow',failed:'red',running:'blue'} %}
+        <div class="d-flex justify-content-between align-items-center gap-2 mb-2">
+          <h3 class="mb-0">Latest run</h3><span class="badge bg-{{ colors[run.status] }}-lt">{{ run.status|capitalize }}</span>
+        </div>
+        <dl class="pair-list mb-0">
+          <dt>{{ run.finished_at ? 'Finished' : 'Started' }}</dt><dd>{{ (run.finished_at ?: run.started_at)|date('Y-m-d H:i', 'UTC') }} UTC</dd>
+          <dt>Domains checked</dt><dd>{{ run.domains_reviewed|number_format }}</dd>
+          <dt>Failed checks</dt><dd>{{ run.domains_failed|number_format }}</dd>
+        </dl>
+        {% if run.details %}<p class="small text-secondary mt-3 mb-0">{{ run.details }}</p>{% endif %}
+        {% else %}
+        <div class="text-secondary small">No runs recorded.</div>
+        {% endif %}
+      </div>
+      <div class="card-footer"><a href="{{ feed.reference }}">Feed documentation</a></div>
+    </section>
+  </div>
+  {% else %}
+  <div class="col"><div class="card"><div class="empty-state"><div class="empty-icon bg-teal-lt">{{ i.icon('signal') }}</div><h2>No feeds installed</h2></div></div></div>
+  {% endfor %}
+</div>
+{% endblock %}

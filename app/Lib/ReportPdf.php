@@ -171,6 +171,9 @@ final class ReportPdf
                 $dates .= '  /  Cleared ' . self::date($sighting['cleared_at']);
             }
             $this->line($dates, 9, false, $this->muted, 3);
+            if ($sighting['observed_url']) {
+                $this->line('Observed URL: ' . $sighting['observed_url'], 9, false, null, 3);
+            }
         }
         if ($domain['snapshot']) {
             $this->snapshot($domain['snapshot']);

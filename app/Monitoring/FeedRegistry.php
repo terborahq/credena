@@ -1,0 +1,32 @@
+<?php
+
+namespace App\Monitoring;
+
+use App\Lib\Input;
+use UnexpectedValueException;
+
+final class FeedRegistry
+{
+    /** @return array<string, Feed> */
+    public static function discover(): array
+    {
+        $feeds = [];
+        foreach (glob(dirname(__DIR__, 2) . '/bin/feeds/*.php') ?: [] as $path) {
+            $key = basename($path, '.php');
+            if (!preg_match('/^[a-z0-9][a-z0-9-]{0,47}$/D', $key)) {
+                continue;
+            }
+            $feed = require $path;
+            if (!$feed instanceof Feed) {
+                throw new UnexpectedValueException("Feed module $key must return a Feed.");
+            }
+            Input::text($feed->name(), 'Feed name', 190);
+            $reference = $feed->reference();
+            if (strlen($reference) > 255 || !filter_var($reference, FILTER_VALIDATE_URL) || parse_url($reference, PHP_URL_SCHEME) !== 'https') {
+                throw new UnexpectedValueException("Feed $key must provide an HTTPS documentation URL.");
+            }
+            $feeds[$key] = $feed;
+        }
+        return $feeds;
+    }
+}

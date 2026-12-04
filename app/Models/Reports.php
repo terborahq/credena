@@ -67,10 +67,10 @@ final class Reports extends Store
 
         foreach (array_chunk(array_keys($domainIds), 200) as $ids) {
             $in = self::placeholders($ids);
-            $sightings = $this->rows("SELECT case_domain_id, source_name, source_reference, first_seen_at, last_seen_at, cleared_at
-                FROM domain_detections WHERE case_domain_id IN ($in)"
+            $sightings = $this->rows("SELECT d.case_domain_id, d.source_name, d.source_reference, d.first_seen_at, d.last_seen_at, d.cleared_at, e.observed_url
+                FROM domain_detections d LEFT JOIN monitoring_evidence e ON e.detection_id = d.id WHERE d.case_domain_id IN ($in)"
                 . ($from === null ? '' : ' AND first_seen_at < ? AND (last_seen_at >= ? OR cleared_at >= ?)')
-                . ' ORDER BY first_seen_at, id', $from === null ? $ids : [...$ids, $until, $from, $from]);
+                . ' ORDER BY d.first_seen_at, d.id', $from === null ? $ids : [...$ids, $until, $from, $from]);
             foreach ($sightings as $row) {
                 $domainId = $row['case_domain_id'];
                 $cases[$domainIds[$domainId]]['domains'][$domainId]['sightings'][] = $row;

@@ -46,7 +46,7 @@ Authenticator apps are supported. To enable passkeys, set `WEB_AUTHN_ENABLED=tru
 
 On the first administrator sign-in, open Settings to choose a workspace source and prepare the domain inventory. For a registrar, upload the full portfolio as a UTF-8 CSV. Use one domain per line or a `domain` column in a CSV with headers. Commas, semicolons, and tabs are supported. Each successful import replaces the previous CSV inventory and activates it. Names are normalized to DNS format and duplicates are removed. The Domains tab displays the active inventory to approved users.
 
-Registry CZDS and registrar JSON API are planned sources. Settings records the source choice and registry TLDs. Selecting a planned source preserves any previous CSV import so that it can be reactivated in Settings. The monitoring workers will use the inventory in a subsequent release.
+Registry CZDS and registrar JSON API are planned sources. Settings records the source choice and registry TLDs. Selecting a planned source preserves any previous CSV import so that it can be reactivated in Settings.
 
 ### Upgrade an existing installation
 
@@ -63,6 +63,31 @@ sudo mariadb credena < database/monitoring.sql
 ```
 
 For CSV uploads up to 32 MiB on existing installations, set `upload_max_filesize` to `32M` and `post_max_size` to `34M` in the Credena PHP-FPM pool and reload PHP-FPM. Fresh installations set these values automatically.
+
+## Monitoring worker
+
+Install the latest stable Swoole release, version 6.3.0 or newer, for the PHP CLI used by Credena. On supported Sury installations the package is `php<VERSION>-swoole`. Confirm the CLI version with `php --ri swoole`. The web panel can run independently of the worker.
+
+1. Import the registrar inventory from **Settings** and upgrade the database if this is an existing installation.
+2. Obtain an authorized SURBL Multi access method from [SURBL's data feed service](https://www.surbl.org/data-feed). Use a licensed local DNS mirror or an approved private resolver that serves the Multi A-record bitmask and accepts DNS over TCP.
+3. In `.env`, set `SURBL_MW_ZONE` to the lookup zone and `SURBL_MW_RESOLVER` to the resolver's IP address. Set `SURBL_MW_PORT` if it differs from 53. Only configured feeds run. For private zones and sensitive inventory, use a local resolver or a private network to the approved resolver.
+4. Run the monitor as the application user and check **Settings → Feeds**. Schedule the command at an interval that suits your inventory and feed agreement.
+
+```sh
+sudo -u credena /usr/bin/php8.4 /opt/credena/bin/monitor.php
+```
+
+For example, use the following in the `credena` user's crontab on a PHP 8.4 installation.
+
+```cron
+17 * * * * /usr/bin/php8.4 /opt/credena/bin/monitor.php
+```
+
+`MONITOR_CONCURRENCY` controls the number of simultaneous lookups per feed, from 1 to 128 with a default of 16. A local lock prevents overlapping invocations. Runs report successful checks and failures; a partial or failed run exits nonzero. A repeated match updates its sighting in the existing case. Closed cases retain their status.
+
+The built-in SURBL MW module checks the malware bit in Multi DNS A responses and records the feed, evidence, and first and latest observation times. SURBL MW provides domain-level evidence. Feed modules that supply complete HTTP or HTTPS URLs can store each reported URL exactly as received. Credena displays those URLs as text and never visits them.
+
+To add a feed, place a trusted PHP file in `bin/feeds/` whose filename is a stable lowercase ID, such as `example-mw.php`. Return an implementation of `App\Monitoring\Feed`. Keep configuration in the environment and defer I/O until `check()`. The runner clones one instance per coroutine, passes in one inventory domain at a time, and persists the returned `Sighting` objects. Return an empty list for a successful lookup with no match. Throw for a failed lookup or use `FeedAccessDenied` for a rejected subscription or blocked feed. Both the worker and the panel discover the same modules. Keep the code directory writable only by deployment administrators.
 
 ## PDF reports
 
@@ -83,7 +108,7 @@ Use **Conversation** for internal notes and recipient replies. Create a separate
 
 The Statistics panel groups discoveries by day, category, source and current case status. It summarizes actions by outcome and exports the report and domain list to CSV. Case metrics use the discovery time. Actions use the action time. Completed, partial and failed monitoring runs use their finish time, and reviewed counts are domain checks across runs. Reports count suspected cases and display the current case and domain assessments.
 
-The category list and reporting fields are informed by [ICANN’s Specification 11(3)(b) advisory](https://www.icann.org/en/contracted-parties/advisories/documents/advisory-new-gtld-registry-agreement-specification-11-3b-08-06-2017-en/). The **Spam as a delivery vector** category follows [ICANN’s description of the DNS Abuse amendments](https://www.icann.org/en/announcements/details/new-report-icanns-enforcement-of-dns-abuse-mitigation-requirements-08-11-2024-en). This first release records cases and responses. Periodic technical analysis and an operator’s retention process are separate work needed for a Spec 11 monitoring program.
+The category list and reporting fields are informed by [ICANN’s Specification 11(3)(b) advisory](https://www.icann.org/en/contracted-parties/advisories/documents/advisory-new-gtld-registry-agreement-specification-11-3b-08-06-2017-en/). The **Spam as a delivery vector** category follows [ICANN’s description of the DNS Abuse amendments](https://www.icann.org/en/announcements/details/new-report-icanns-enforcement-of-dns-abuse-mitigation-requirements-08-11-2024-en). The worker is one part of a Specification 11 monitoring program. Operators determine their analysis schedule and retain their reports and supporting evidence.
 
 ## Stage 2 integration
 
