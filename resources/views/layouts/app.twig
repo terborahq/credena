@@ -28,7 +28,7 @@
   <header class="navbar navbar-expand panel-nav">
     <div class="container-xl">
       <nav class="navbar-nav flex-row panel-nav-links" aria-label="Main menu">
-        {% for key,label in {home:'Dashboard',cases:'Cases',statistics:'Statistics'} %}
+        {% for key,label in {home:'Dashboard',cases:'Cases',reports:'Reports',statistics:'Statistics'} %}
           <a class="nav-link {{ nav == key ? 'active' }}" {% if nav == key %}aria-current="page"{% endif %} href="{{ route(key) }}">{{ i.icon(key == 'home' ? 'dashboard' : key) }}<span>{{ label }}</span></a>
         {% endfor %}
         {% if auth.admin %}<a class="nav-link {{ nav == 'users' ? 'active' }}" {% if nav == 'users' %}aria-current="page"{% endif %} href="{{ route('users') }}">{{ i.icon('users') }}<span>Users</span></a>{% endif %}

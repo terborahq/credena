@@ -30,7 +30,7 @@ valid_hostname() {
 native_php_version() {
   case "$1:$2" in
     debian:13) printf '8.4' ;;
-    ubuntu:24.04) printf '8.3' ;;
+    ubuntu:24.04) printf '8.4' ;;
     ubuntu:26.04) printf '8.5' ;;
     *) return 1 ;;
   esac
@@ -391,8 +391,8 @@ main() (
       command -v composer >/dev/null || fail 'Install Composer 2 before using alongside mode.'
       check_caddy_service
       active_fpm=$(systemctl list-units 'php*-fpm.service' --type=service --state=running --plain --no-legend |
-        awk '$1 ~ /^php8\.[0-9]+-fpm\.service$/ {sub(/^php/, "", $1); sub(/-fpm\.service$/, "", $1); print $1}' | sort -Vr)
-      [[ -n $active_fpm ]] || fail 'No running PHP-FPM service was found.'
+        awk '$1 ~ /^php8\.([4-9]|[1-9][0-9]+)-fpm\.service$/ {sub(/^php/, "", $1); sub(/-fpm\.service$/, "", $1); print $1}' | sort -Vr)
+      [[ -n $active_fpm ]] || fail 'Start a PHP-FPM 8.4 or newer service in the PHP 8 series for Credena.'
       printf 'Running PHP-FPM versions: %s\n' "${active_fpm//$'\n'/, }" >&3
       php_version=$(ask 'PHP-FPM version for Credena' "${active_fpm%%$'\n'*}") || fail 'Could not read the PHP version.'
       grep -Fxq -- "$php_version" <<< "$active_fpm" || fail 'Choose a running PHP-FPM version from the list.'
@@ -442,11 +442,12 @@ main() (
     DEBIAN_FRONTEND=noninteractive apt-get install -y ca-certificates curl gpg
     case "$ID:$VERSION_ID" in
       debian:13) install_sury_repository trixie "$php_version" ;;
+      ubuntu:24.04) install_sury_repository noble "$php_version" ;;
       ubuntu:26.04) install_sury_repository resolute "$php_version" ;;
     esac
     install_caddy_repository
     apt-get -o APT::Update::Error-Mode=any update
-    DEBIAN_FRONTEND=noninteractive apt-get install -y composer caddy unzip \
+    DEBIAN_FRONTEND=noninteractive apt-get install -y composer caddy unzip fonts-dejavu-core \
       "php$php_version-cli" "php$php_version-fpm" "php$php_version-intl" "php$php_version-mbstring" \
       "php$php_version-$database_extension" "php$php_version-xml" "${database_packages[@]}"
     if [[ -n $database_service ]]; then
@@ -457,11 +458,11 @@ main() (
     check_caddy_hostname "$panel_host"
   fi
   [[ -x $fpm_binary && -d $(dirname -- "$pool_file") ]] || fail "The standard PHP-FPM layout for PHP $php_version is required."
-  [[ $php_version =~ ^8\.([3-9]|[1-9][0-9]+)$ ]] || fail 'Credena requires PHP 8.3 or later in the PHP 8 series.'
-  php_has "$php_cli" intl mbstring openssl xmlwriter pdo "pdo_$database" ||
+  [[ $php_version =~ ^8\.([4-9]|[1-9][0-9]+)$ ]] || fail 'Credena requires PHP 8.4 or later in the PHP 8 series.'
+  php_has "$php_cli" intl mbstring openssl xmlwriter zlib pdo "pdo_$database" ||
     fail "Enable the Credena PHP extensions for $php_version in both CLI and FPM. See deploy/README.md."
   fpm_modules=$("$fpm_binary" -m)
-  for extension in intl mbstring openssl xmlwriter "pdo_$database"; do
+  for extension in intl mbstring openssl xmlwriter zlib "pdo_$database"; do
     if ! grep -Fxiq -- "$extension" <<< "$fpm_modules"; then
       fail "Enable $extension in PHP-FPM $php_version before installing."
     fi

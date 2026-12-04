@@ -6,7 +6,7 @@ Credena is a self-hosted Tabler panel for DNS abuse case management at registrie
 
 Use the [interactive Caddy installer](deploy/README.md) on a new VPS or an existing Namingo Registrar server. The new VPS mode installs the latest stable Caddy package from Caddy’s official repository.
 
-**Requirements:** PHP 8.3 or newer in the PHP 8 series, Composer 2, PHP extensions `intl`, `mbstring`, `openssl`, `xmlwriter`, and the PDO extension for your database. Credena ships with schemas for SQLite, MySQL/MariaDB and PostgreSQL. For MySQL/MariaDB or PostgreSQL, create an empty database and grant the application database user permission to install its schema.
+**Requirements:** PHP 8.4 or newer in the PHP 8 series, Composer 2, PHP extensions `intl`, `mbstring`, `openssl`, `xmlwriter`, `zlib`, and the PDO extension for your database. Credena ships with schemas for SQLite, MySQL/MariaDB and PostgreSQL. For MySQL/MariaDB or PostgreSQL, create an empty database and grant the application database user permission to install its schema.
 
 ```sh
 composer install --no-dev --optimize-autoloader
@@ -41,6 +41,12 @@ Set `MAIL_DRIVER=smtp` and configure the SMTP settings in `.env` to enable verif
 Self-registered users verify their address and await approval. Administrators can create accounts, review pending users, assign roles, suspend access, update another user’s email, set a new password and clear a lost sign-in method. Approved analysts and administrators work in the same case queue. The installation serves one team. Only administrators can manage users.
 
 Authenticator apps are supported. To enable passkeys, set `WEB_AUTHN_ENABLED=true`, configure `APP_URL` and `APP_DOMAIN`, and set `WEBAUTHN_DUMMY_SECRET` to a random value such as the output of `php -r 'echo bin2hex(random_bytes(32)), PHP_EOL;'`.
+
+## PDF reports
+
+The Reports tab exports PDFs for an inclusive UTC period or the current open and pending queue. Filter by exact domains, TLD, and assignment. Approved users can report on the shared case queue, and administrators can select any assignee. Period reports include discoveries, actions, and feed sightings within the selected period, alongside current case status and domain assessment. Scope-wide monitoring coverage is displayed when monitoring runs have recorded it. See the [ICANN Specification 11(3)(b) reporting advisory](https://www.icann.org/en/contracted-parties/advisories/documents/advisory-new-gtld-registry-agreement-specification-11-3b-08-06-2017-en).
+
+Install `fonts-dejavu-core` to embed DejaVu Sans and preserve supported Unicode characters in PDF output. The installer includes it for new VPS deployments.
 
 ## Cases and evidence
 

@@ -1,0 +1,84 @@
+{% extends 'layouts/app.twig' %}
+{% set nav = 'reports' %}
+{% set pageTitle = 'Reports' %}
+{% import 'partials/icons.twig' as i %}
+{% block content %}
+<div class="page-heading">
+  <div><h1>Reports</h1><p>Download DNS abuse case reports for your team or periodic Specification 11 reporting.</p></div>
+</div>
+{% if error %}<div class="alert alert-danger" role="alert">{{ error }}</div>{% endif %}
+<div class="row row-cards">
+  <div class="col-lg-8">
+    <form class="card" action="{{ route('reports.pdf') }}" method="post">
+      {{ csrf.field|raw }}
+      <div class="card-header section-heading">
+        <div><h2 class="card-title">Generate a PDF report</h2><div class="small text-secondary mt-1">Choose the cases and domains to include</div></div>
+      </div>
+      <div class="card-body">
+        <div class="row g-3">
+          <div class="col-sm-7">
+            <label class="form-label" for="report-assignee">Assignee</label>
+            <select class="form-select" id="report-assignee" name="assignee">
+              <option value="">All visible cases</option>
+              <option value="me" {{ fields.assignee == 'me' ? 'selected' }}>Assigned to me</option>
+              <option value="unassigned" {{ fields.assignee == 'unassigned' ? 'selected' }}>Unassigned</option>
+              {% if assignees %}
+              <optgroup label="Workspace users">
+                {% for id,name in assignees %}<option value="{{ id }}" {{ fields.assignee == id ? 'selected' }}>{{ name }} ({{ id }})</option>{% endfor %}
+              </optgroup>
+              {% endif %}
+            </select>
+          </div>
+          <div class="col-sm-5">
+            <label class="form-label" for="report-tld">TLD</label>
+            <input class="form-control" id="report-tld" name="tld" placeholder="All TLDs" value="{{ fields.tld }}" maxlength="63">
+          </div>
+          <div class="col-12">
+            <label class="form-label" for="report-domains">Domain names</label>
+            <textarea class="form-control" id="report-domains" name="domains" rows="3" maxlength="10000" placeholder="example.test" aria-describedby="report-domains-hint">{{ fields.domains }}</textarea>
+            <div id="report-domains-hint" class="form-hint">Optional. Enter up to 100 exact domain names, separated by lines or commas.</div>
+          </div>
+        </div>
+        <fieldset class="mt-4 pt-3 border-top">
+          <legend class="form-label">Period report options</legend>
+          <div class="row g-3">
+            <div class="col-sm-4"><label class="form-label" for="report-from">From (UTC)</label><input class="form-control" type="date" id="report-from" name="from" value="{{ fields.from }}"></div>
+            <div class="col-sm-4"><label class="form-label" for="report-to">Through (UTC)</label><input class="form-control" type="date" id="report-to" name="to" value="{{ fields.to }}"></div>
+            <div class="col-sm-4">
+              <label class="form-label" for="report-status">Current status</label>
+              <select class="form-select" id="report-status" name="status">
+                <option value="">All statuses</option>
+                {% for id,label in catalog.statuses %}<option value="{{ id }}" {{ fields.status == id ? 'selected' }}>{{ label }}</option>{% endfor %}
+              </select>
+            </div>
+          </div>
+          <div class="form-hint mt-2">A period can span up to 366 days. The current queue covers open and pending cases across all dates.</div>
+        </fieldset>
+      </div>
+      <div class="card-footer d-flex flex-wrap gap-2">
+        <button class="btn btn-primary" type="submit" name="mode" value="period">{{ i.icon('download') }} Download period PDF</button>
+        <button class="btn btn-outline-primary" type="submit" name="mode" value="current">{{ i.icon('download') }} Download current queue PDF</button>
+      </div>
+    </form>
+  </div>
+  <div class="col-lg-4">
+    <section class="card">
+      <div class="card-header section-heading"><h2 class="card-title">What the PDF includes</h2></div>
+      <div class="card-body">
+        <div class="d-flex gap-3 mb-3">
+          <span class="metric-icon bg-teal-lt">{{ i.icon('cases') }}</span>
+          <div><div class="fw-semibold">Case records</div><div class="text-secondary">Case references, affected domains, threat categories, current status and assessments.</div></div>
+        </div>
+        <div class="d-flex gap-3 mb-3">
+          <span class="metric-icon bg-blue-lt">{{ i.icon('signal') }}</span>
+          <div><div class="fw-semibold">Monitoring evidence</div><div class="text-secondary">Domain checks where coverage is recorded, plus feed sightings and the latest applicable evidence snapshot.</div></div>
+        </div>
+        <div class="d-flex gap-3">
+          <span class="metric-icon bg-orange-lt">{{ i.icon('shield') }}</span>
+          <div><div class="fw-semibold">Response history</div><div class="text-secondary">Recorded actions with their descriptions, dates, targets and outcomes.</div></div>
+        </div>
+      </div>
+    </section>
+  </div>
+</div>
+{% endblock %}

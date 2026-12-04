@@ -12,16 +12,16 @@ Use a dedicated DNS name such as `abuse.example.com`. Point its A and any AAAA r
 
 | Mode | Prerequisites and behavior |
 | --- | --- |
-| New VPS | Debian 13, Ubuntu 24.04 or Ubuntu 26.04 with systemd. Installs the latest stable Caddy package from [Caddy’s official APT repository](https://caddyserver.com/docs/install#debian-ubuntu-raspbian), Composer from the OS repositories, and the PHP packages and database server for the selected backend. |
-| Alongside Namingo Registrar | Debian or Ubuntu with the existing Caddy service using `/etc/caddy/Caddyfile`, Composer 2, and an active PHP-FPM service. Choose a running PHP version at the prompt. The selected database backend and PHP extension must already be available. |
+| New VPS | Debian 13, Ubuntu 24.04 or Ubuntu 26.04 with systemd. Installs the latest stable Caddy package from [Caddy’s official APT repository](https://caddyserver.com/docs/install#debian-ubuntu-raspbian), Composer from the OS repositories, the PHP packages and database server for the selected backend, and DejaVu Sans for PDF reports. |
+| Alongside Namingo Registrar | Debian or Ubuntu with the existing Caddy service using `/etc/caddy/Caddyfile`, Composer 2, and an active PHP-FPM 8.4 or newer service in the PHP 8 series. Choose a running PHP version at the prompt. The selected database backend and PHP extension must already be available. |
 
-New VPS mode uses the same [signed Sury PHP archive](https://packages.sury.org/) for Debian 13 and Ubuntu 26.04, with each distribution’s own suite.
+New VPS mode uses the same [signed Sury PHP archive](https://packages.sury.org/) for all three supported distributions, each with its own suite.
 
 | OS | PHP | Package source |
 | --- | --- | --- |
 | Debian 13 | 8.4 | Sury `trixie` |
 | Ubuntu 26.04 | 8.5 | Sury `resolute` |
-| Ubuntu 24.04 | 8.3 | Ubuntu `noble` |
+| Ubuntu 24.04 | 8.4 | Sury `noble` |
 
 ## Database selection
 
@@ -33,7 +33,7 @@ Both modes ask you to choose a database backend. SQLite is the default.
 | MariaDB / MySQL | Installs and starts MariaDB with `php<VERSION>-mysql`. Creates a separate `credena` database and user. | Running local MariaDB or MySQL, its client, the PHP driver in CLI and FPM, and local root socket access. |
 | PostgreSQL | Installs and starts PostgreSQL with `php<VERSION>-pgsql`. Creates a separate `credena` database and login role. | Running local PostgreSQL, `psql`, the PHP driver in CLI and FPM, and local administration as the `postgres` OS user. |
 
-For server databases, Credena generates a password and connects over loopback TCP. Choose an installation where the `credena` database and account names are available. Credena also needs PHP 8.3+ in the PHP 8 series with `intl`, `mbstring`, `openssl`, `xmlwriter`, and `pdo` in both CLI and FPM.
+For server databases, Credena generates a password and connects over loopback TCP. Choose an installation where the `credena` database and account names are available. Credena also needs PHP 8.4+ in the PHP 8 series with `intl`, `mbstring`, `openssl`, `xmlwriter`, `zlib`, and `pdo` in both CLI and FPM.
 
 Choose the administrator’s sign-in email before confirming the installation, or accept `admin@<hostname>`. After confirmation, the installer creates the `admin` account with a generated password, copies Credena to `/opt/credena`, and adds a dedicated PHP-FPM pool. The output includes the email and password for the first sign-in. In alongside mode, enter matching IPs at the bind prompt if the Registrar site uses an explicit Caddy `bind` directive. The installer backs up `/etc/caddy/Caddyfile`, appends a marked Credena block, validates the full configuration including imports, and reloads Caddy. If the reload fails, it restores the original file unless it detects a concurrent edit. The backup path appears in the installer output.
 
