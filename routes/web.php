@@ -5,6 +5,7 @@ use App\Controllers\Auth\PasswordController;
 use App\Controllers\CasesController;
 use App\Controllers\EvidenceController;
 use App\Controllers\HomeController;
+use App\Controllers\MonitoringController;
 use App\Controllers\ProfileController;
 use App\Controllers\ReportsController;
 use App\Controllers\ShareController;
@@ -28,6 +29,8 @@ $app->map(['GET', 'POST'], '/share/{token:[a-f0-9]{64}}', ShareController::class
 
 $app->group('', function ($routes) {
     $routes->get('/dashboard', HomeController::class . ':dashboard')->setName('home');
+    $routes->get('/domains', MonitoringController::class . ':domains')->setName('domains');
+    $routes->get('/settings', MonitoringController::class . ':settings')->setName('settings');
     $routes->get('/cases', CasesController::class . ':index')->setName('cases');
     $routes->map(['GET', 'POST'], '/cases/new', CasesController::class . ':create')->setName('case.new');
     $routes->get('/cases/{reference:CR-[A-F0-9]{12}}', CasesController::class . ':show')->setName('case');
@@ -50,6 +53,8 @@ $app->group('', function ($routes) {
 })->add(new PanelAccess($container));
 
 $app->group('', function ($routes) {
+    $routes->post('/settings/source', MonitoringController::class . ':save')->setName('settings.source');
+    $routes->post('/settings/domains/import', MonitoringController::class . ':import')->setName('settings.import');
     $routes->get('/users', UsersController::class . ':index')->setName('users');
     $routes->map(['GET', 'POST'], '/users/new', UsersController::class . ':create')->setName('user.new');
     $routes->map(['GET', 'POST'], '/users/{id:[0-9]+}', UsersController::class . ':edit')->setName('user.edit');

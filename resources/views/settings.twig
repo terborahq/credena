@@ -1,0 +1,121 @@
+{% extends 'layouts/app.twig' %}
+{% set nav = 'settings' %}
+{% set pageTitle = 'Settings' %}
+{% import 'partials/icons.twig' as i %}
+{% block content %}
+<div class="page-heading">
+  <div>
+    <h1>{{ auth.admin and settings is not null and settings.source is null ? 'Set up domain monitoring' : 'Settings' }}</h1>
+    <p>Manage the domain inventory for this Credena workspace.</p>
+  </div>
+  <a class="btn btn-outline-primary" href="{{ route('domains') }}">{{ i.icon('globe') }} View domains</a>
+</div>
+{% if error %}<div class="alert alert-danger" role="alert">{{ error }}</div>{% endif %}
+{% if settings is null %}
+<div class="alert alert-warning" role="status">Apply the Credena database upgrade to enable monitoring settings.</div>
+{% else %}
+<section class="card mb-4">
+  <div class="card-body d-flex flex-wrap align-items-center gap-3">
+    <span class="metric-icon bg-teal-lt">{{ i.icon('globe') }}</span>
+    <div>
+      <h2 class="card-title mb-1">Active domain source</h2>
+      <div class="text-secondary">
+        {% if settings.source == 'registry_czds' %}{{ sources[settings.source] }} · {{ settings.registry_tlds }}
+        {% elseif settings.source %}{{ sources[settings.source] }}{% else %}No source selected{% endif %}
+      </div>
+    </div>
+    {% if settings.source == 'registrar_api' or settings.source == 'registry_czds' %}
+    <span class="badge bg-orange-lt text-orange ms-sm-auto">Integration planned</span>
+    {% elseif settings.source == 'registrar_csv' and settings.csv_imported_at is not null %}
+    <span class="small text-secondary ms-sm-auto">Last import {{ settings.csv_imported_at|date('Y-m-d H:i', 'UTC') }} UTC</span>
+    {% endif %}
+  </div>
+</section>
+{% if not auth.admin %}
+<div class="row row-cards">
+  <div class="col-lg-6">
+    <section class="card"><div class="card-body">
+      <h2 class="card-title">Workspace monitoring</h2><p class="text-secondary mb-0">Administrators manage the source and domain inventory. Approved users can browse the active inventory.</p>
+    </div></section>
+  </div>
+  <div class="col-lg-6">
+    <section class="card"><div class="card-body">
+      <h2 class="card-title">Your account</h2><p class="text-secondary">Manage your profile, password and sign-in methods.</p>
+      <a class="btn btn-outline-primary" href="{{ route('profile') }}">{{ i.icon('profile') }} Edit profile</a>
+    </div></section>
+  </div>
+</div>
+{% else %}
+<div class="row row-cards">
+  <div class="col-lg-6">
+    <section class="card h-100" id="registry-czds">
+      <div class="card-header d-flex justify-content-between gap-2">
+        <h2 class="card-title">TLD registry</h2><span class="badge bg-orange-lt text-orange">Integration planned</span>
+      </div>
+      <div class="card-body">
+        <h3>ICANN Centralized Zone Data Service</h3>
+        <p class="text-secondary">Record the TLDs you plan to monitor through CZDS. The integration will import approved zone data when it is available.</p>
+        <ol class="text-secondary ps-3">
+          <li>Sign in to CZDS with an ICANN account and complete your CZDS profile.</li>
+          <li>Request access to each participating TLD and accept its terms.</li>
+          <li>After approval, verify that you can download the zone files through CZDS.</li>
+        </ol>
+        <div class="mb-3"><a href="https://czds.icann.org/">Open CZDS</a><span class="mx-2">·</span><a href="https://czds.icann.org/help">CZDS access guide</a></div>
+        <form method="post" action="{{ route('settings.source') }}">
+          {{ csrf.field|raw }}
+          <input type="hidden" name="revision" value="{{ settings.revision }}">
+          <input type="hidden" name="source" value="registry_czds">
+          <label class="form-label" for="registry-tlds">TLDs to monitor</label>
+          <input class="form-control" id="registry-tlds" name="registry_tlds" value="{{ tlds }}" placeholder="example, test" maxlength="6400" required>
+          <div class="form-hint">Separate TLDs with commas or spaces.</div>
+          <button type="submit" class="btn {{ settings.source == 'registry_czds' ? 'btn-primary' : 'btn-outline-primary' }} mt-3">{{ settings.source == 'registry_czds' ? 'Save registry TLDs' : 'Use registry CZDS' }}</button>
+        </form>
+      </div>
+    </section>
+  </div>
+  <div class="col-lg-6">
+    <section class="card h-100" id="registrar-csv">
+      <div class="card-header"><h2 class="card-title">Domain registrar</h2></div>
+      <div class="card-body">
+        <h3>Import a CSV inventory</h3>
+        <p class="text-secondary">Upload your complete portfolio. A successful import selects CSV as the active source and replaces the previous CSV inventory.</p>
+        <form method="post" action="{{ route('settings.import') }}" enctype="multipart/form-data">
+          {{ csrf.field|raw }}
+          <input type="hidden" name="revision" value="{{ settings.revision }}">
+          <label class="form-label" for="domains-csv">Domain inventory file</label>
+          <input class="form-control" type="file" id="domains-csv" name="csv" accept=".csv,.tsv,text/csv,text/tab-separated-values" aria-describedby="csv-help" required>
+          <div id="csv-help" class="form-hint">UTF-8, one domain per row. For multiple columns, use a <code>domain</code> header. Up to 32 MiB.</div>
+          <button type="submit" class="btn btn-primary mt-3">{{ i.icon('upload') }} Import and use CSV</button>
+        </form>
+        {% if settings.source != 'registrar_csv' %}
+        <form method="post" action="{{ route('settings.source') }}" class="mt-2">
+          {{ csrf.field|raw }}
+          <input type="hidden" name="revision" value="{{ settings.revision }}">
+          <input type="hidden" name="source" value="registrar_csv">
+          <button type="submit" class="btn btn-ghost-secondary">{{ settings.csv_imported_at is not null ? 'Use last CSV import' : 'Set CSV as source for later' }}</button>
+        </form>
+        {% endif %}
+        <div class="border-top pt-3 mt-4">
+          <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
+            <h3 class="mb-0">Registrar JSON API</h3><span class="badge bg-orange-lt text-orange">Integration planned</span>
+          </div>
+          <p class="text-secondary">Choose this source if you plan to pull your domain list from a registrar API.</p>
+          {% if settings.source != 'registrar_api' %}
+          <form method="post" action="{{ route('settings.source') }}">
+            {{ csrf.field|raw }}
+            <input type="hidden" name="revision" value="{{ settings.revision }}">
+            <input type="hidden" name="source" value="registrar_api">
+            <button type="submit" class="btn btn-outline-primary">Use registrar JSON API</button>
+          </form>
+          {% endif %}
+        </div>
+      </div>
+    </section>
+  </div>
+</div>
+{% if settings.csv_imported_at is not null and settings.source == 'registrar_csv' %}
+<p class="text-secondary mt-3">Choosing a planned integration pauses the CSV inventory. You can switch back to the last import at any time.</p>
+{% endif %}
+{% endif %}
+{% endif %}
+{% endblock %}
