@@ -12,8 +12,16 @@ Use a dedicated DNS name such as `abuse.example.com`. Point its A and any AAAA r
 
 | Mode | Prerequisites and behavior |
 | --- | --- |
-| New VPS | Debian 13, Ubuntu 24.04 or Ubuntu 26.04 with systemd. Installs the latest stable Caddy package from [Caddy’s official APT repository](https://caddyserver.com/docs/install#debian-ubuntu-raspbian). Installs Composer, PHP-FPM and PHP extensions from the configured OS repositories. Uses an SQLite database under `/opt/credena/var`. |
+| New VPS | Debian 13, Ubuntu 24.04 or Ubuntu 26.04 with systemd. Installs the latest stable Caddy package from [Caddy’s official APT repository](https://caddyserver.com/docs/install#debian-ubuntu-raspbian), Composer from the OS repositories, and the PHP packages listed below. Uses SQLite under `/opt/credena/var`. |
 | Alongside Namingo Registrar | Debian or Ubuntu with the existing Caddy service using `/etc/caddy/Caddyfile`, Composer 2, and an active PHP-FPM service. Choose a running PHP version at the prompt. Uses a separate `credena` database and local account when MariaDB and its PHP driver are available. Otherwise uses SQLite when its driver is enabled. This mode reuses the running Caddy service and installed packages. |
+
+New VPS mode uses the same [signed Sury PHP archive](https://packages.sury.org/) for Debian 13 and Ubuntu 26.04, with each distribution’s own suite.
+
+| OS | PHP | Package source |
+| --- | --- | --- |
+| Debian 13 | 8.4 | Sury `trixie` |
+| Ubuntu 26.04 | 8.5 | Sury `resolute` |
+| Ubuntu 24.04 | 8.3 | Ubuntu `noble` |
 
 Credena needs PHP 8.3+ in the PHP 8 series, including `intl`, `mbstring`, `openssl`, `xmlwriter`, `pdo`, and the selected database extension. The corresponding Debian and Ubuntu packages include `php<VERSION>-intl`, `php<VERSION>-mbstring`, `php<VERSION>-xml`, and either `php<VERSION>-mysql` or `php<VERSION>-sqlite3`. Enable the extensions in both CLI and FPM. MariaDB provisioning uses local root socket access and a separate account that connects over loopback TCP.
 
