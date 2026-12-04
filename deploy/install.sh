@@ -1,0 +1,397 @@
+#!/usr/bin/env bash
+# Install from a complete Credena checkout on a Debian or Ubuntu systemd host.
+set -Eeuo pipefail
+export LC_ALL=C
+
+APP_DIR=/opt/credena
+CADDYFILE=/etc/caddy/Caddyfile
+FPM_SOCKET=/run/php/credena.sock
+
+fail() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
+
+ask() {
+  local answer
+  printf '%s%s: ' "$1" "${2:+ [$2]}" >&3
+  IFS= read -r answer <&3 || return 1
+  printf '%s' "${answer:-${2:-}}"
+}
+
+valid_hostname() {
+  local host=$1 label
+  local -a labels
+  [[ ${#host} -le 253 && $host == *.* && $host != *..* && $host != *. &&
+     $host != *[!a-z0-9.-]* && ${host##*.} == *[a-z]* ]] || return 1
+  IFS=. read -r -a labels <<< "$host"
+  for label in "${labels[@]}"; do
+    [[ ${#label} -ge 1 && ${#label} -le 63 && $label != -* && $label != *- ]] || return 1
+  done
+}
+
+native_php_version() {
+  case "$1:$2" in
+    debian:13) printf '8.4' ;;
+    ubuntu:24.04) printf '8.3' ;;
+    ubuntu:26.04) printf '8.5' ;;
+    *) return 1 ;;
+  esac
+}
+
+render_caddy() {
+  local hostname=$1
+  shift
+  local bind_line=
+  if (($#)); then
+    printf -v bind_line '    bind %s\n' "$*"
+  fi
+  cat <<CADDY
+
+# BEGIN Credena
+$hostname {
+${bind_line}    root * $APP_DIR/public
+    php_fastcgi unix/$FPM_SOCKET {
+        env HTTPS on
+    }
+    encode zstd gzip
+    file_server {
+        hide .htaccess
+    }
+    header {
+        -Server
+        Strict-Transport-Security "max-age=31536000"
+    }
+}
+# END Credena
+CADDY
+}
+
+render_pool() {
+  cat <<POOL
+[credena]
+user = credena
+group = credena
+listen = $FPM_SOCKET
+listen.owner = caddy
+listen.group = caddy
+listen.mode = 0660
+pm = ondemand
+pm.max_children = 4
+pm.process_idle_timeout = 10s
+pm.max_requests = 500
+clear_env = yes
+security.limit_extensions = .php
+php_admin_flag[display_errors] = off
+php_admin_flag[log_errors] = on
+php_admin_value[memory_limit] = 256M
+POOL
+}
+
+check_caddy_service() {
+  local action command_line
+  for action in ExecStart ExecReload; do
+    command_line=$(systemctl show caddy.service --property="$action" --value)
+    [[ $command_line =~ --config[=[:space:]]+/etc/caddy/Caddyfile([[:space:];}]|$) ]] ||
+      fail "caddy.service must use $CADDYFILE in $action. Check systemctl cat caddy."
+  done
+  [[ -f $CADDYFILE ]] || fail "Could not find $CADDYFILE."
+}
+
+check_caddy_hostname() {
+  # Check adapted routes, including imported files and HTTP-only site blocks.
+  # shellcheck disable=SC2016
+  caddy adapt --config "$CADDYFILE" --adapter caddyfile |
+    "$php_cli" -r '
+      $config = json_decode(stream_get_contents(STDIN), true, flags: JSON_THROW_ON_ERROR);
+      foreach (new RecursiveIteratorIterator(
+          new RecursiveArrayIterator($config["apps"]["http"]["servers"] ?? []),
+          RecursiveIteratorIterator::SELF_FIRST
+      ) as $key => $value) {
+          if ($key === "host" && is_array($value) && in_array($argv[1], array_map("strtolower", $value), true)) {
+              fwrite(STDERR, "The hostname already appears in Caddy: ".$argv[1].PHP_EOL);
+              exit(1);
+          }
+      }' "$1" || fail 'Could not reserve the Credena hostname. Check the current Caddyfile or choose another hostname.'
+}
+
+# Validate beside the service's Caddyfile so relative imports keep their meaning.
+# Replace the resolved target atomically to preserve a Caddyfile symlink.
+publish_caddy() (
+  local hostname=$1 mode=$2 target candidate backup replacement published_checksum original_checksum
+  shift 2
+  target=$(realpath -e -- "$CADDYFILE")
+  candidate=$(mktemp "$(dirname -- "$CADDYFILE")/.Caddyfile.credena.XXXXXX")
+  replacement=
+  trap 'rm -f -- "$candidate"; if [[ -n $replacement ]]; then rm -f -- "$replacement"; fi' EXIT
+  backup=$(mktemp "$(dirname -- "$CADDYFILE")/.Caddyfile.before-credena.XXXXXX")
+  cat -- "$target" > "$backup"
+  cp --preserve=all -- "$target" "$candidate"
+  cmp -s -- "$backup" "$candidate" || fail 'The Caddyfile changed while being copied. Try again after reviewing it.'
+  if grep -Fqx '# BEGIN Credena' "$candidate"; then fail 'A Credena block is already present in the Caddyfile.'; fi
+  # Add a newline even when the previous config file had none.
+  render_caddy "$hostname" "$@" >> "$candidate"
+  caddy validate --config "$candidate" --adapter caddyfile ||
+    fail 'The combined Caddy configuration is invalid. The original file was preserved.'
+  published_checksum=$(sha256sum < "$candidate")
+  original_checksum=$(sha256sum < "$backup")
+  replacement=$(mktemp "$(dirname -- "$target")/.Caddyfile.credena.XXXXXX")
+  cp --preserve=all -- "$candidate" "$replacement"
+  [[ $(realpath -e -- "$CADDYFILE") == "$target" && $(sha256sum < "$target") == "$original_checksum" ]] ||
+    fail 'The Caddyfile changed during validation. The newer file was preserved.'
+  mv -fT -- "$replacement" "$target"
+  if ! systemctl "$mode" caddy.service; then
+    if [[ $(realpath -e -- "$CADDYFILE") == "$target" && $(sha256sum < "$target") == "$published_checksum" ]]; then
+      cp --preserve=all -- "$candidate" "$replacement"
+      cat -- "$backup" > "$replacement"
+      mv -fT -- "$replacement" "$target"
+      fail "Caddy could not apply the Credena block. The original Caddyfile was restored from $backup."
+    fi
+    fail "Caddy reload failed and the Caddyfile changed concurrently. Review it against $backup."
+  fi
+  printf 'Original Caddyfile backup: %s\n' "$backup"
+)
+
+db_root() { mariadb --no-defaults --protocol=socket --user=root "$@"; }
+
+cleanup_install() {
+  local status=$?
+  trap - EXIT
+  if [[ -n $stage && -d $stage ]]; then rm -rf -- "$stage"; fi
+  if ((status != 0 && app_published == 0)); then
+    if ((db_user_created)); then db_root -e "DROP USER 'credena'@'127.0.0.1'" || true; fi
+    if ((database_created)); then db_root -e 'DROP DATABASE credena' || true; fi
+    if ((system_user_created)); then userdel credena || true; fi
+  fi
+  exit "$status"
+}
+
+wait_for_fpm() {
+  local attempt
+  for ((attempt=0; attempt<50; attempt++)); do
+    [[ ! -S $FPM_SOCKET ]] || return 0
+    sleep .2
+  done
+  return 1
+}
+
+php_has() {
+  # shellcheck disable=SC2016
+  "$1" -r 'foreach (array_slice($argv, 1) as $e) { if (!extension_loaded($e)) exit(1); }' "${@:2}"
+}
+
+# Env settings from the calling shell must not replace the generated .env.
+as_credena() {
+  runuser -u credena -- env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME="$stage" "$@"
+}
+
+create_admin() {
+  local password confirmation
+  while true; do
+    admin_email=$(ask 'Administrator email' "${admin_email:-}") || fail 'Could not read the administrator email.'
+    admin_username=$(ask 'Administrator username' "${admin_username:-admin}") || fail 'Could not read the username.'
+    printf 'Administrator password: ' >&3
+    IFS= read -rs password <&3 || fail 'Could not read the password.'
+    printf '\nConfirm administrator password: ' >&3
+    IFS= read -rs confirmation <&3 || fail 'Could not read the password confirmation.'
+    printf '\n' >&3
+    if [[ $password != "$confirmation" ]]; then
+      printf 'Passwords differ. Try again.\n' >&3
+      continue
+    fi
+    if as_credena "$php_cli" -d memory_limit=256M "$stage/bin/create-admin-user.php" "$admin_email" "$admin_username" <<< "$password"; then
+      return
+    fi
+    printf 'Correct the administrator details above and try again.\n' >&3
+  done
+}
+
+main() (
+  case "${1:-}" in
+    -h|--help)
+      printf 'Usage: sudo bash deploy/install.sh\nRun from a complete Credena checkout. The installer asks for a new VPS or an existing Namingo Registrar installation.\n'
+      exit 0 ;;
+  esac
+  [[ $# == 0 ]] || fail 'Unknown arguments. Use --help.'
+  [[ $EUID == 0 && -d /run/systemd/system ]] || fail 'Run as root on a booted systemd VPS.'
+  # shellcheck disable=SC1091
+  . /etc/os-release
+  [[ $ID == debian || $ID == ubuntu ]] || fail 'This installer supports Debian and Ubuntu VPSs.'
+  source_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
+  [[ -f $source_dir/composer.lock && -f $source_dir/bin/install-db.php ]] || fail 'Run from a complete Credena checkout.'
+  exec 9>/run/lock/credena-install.lock
+  flock -n 9 || fail 'Another Credena installer is running.'
+  [[ ! -e $APP_DIR && ! -L $APP_DIR && ! -e $FPM_SOCKET ]] || fail "An installation already exists at $APP_DIR or $FPM_SOCKET."
+  if getent passwd credena >/dev/null || getent group credena >/dev/null; then
+    fail 'The credena system user or group already exists.'
+  fi
+
+  exec 3<>/dev/tty || fail 'An interactive terminal is required.'
+  printf '1) New VPS\n2) Alongside Namingo Registrar\n' >&3
+  mode=$(ask 'Installation mode' '1') || fail 'Could not read the installation mode.'
+  db_port=3306
+  case $mode in
+    1)
+      php_version=$(native_php_version "$ID" "$VERSION_ID") || fail 'New VPS mode supports Debian 13, Ubuntu 24.04 and Ubuntu 26.04.'
+      for service in caddy nginx apache2; do
+        if systemctl is-active --quiet "$service"; then
+          fail "$service is already running. Choose alongside mode for an existing Caddy server."
+        fi
+      done
+      database=sqlite
+      ;;
+    2)
+      systemctl is-active --quiet caddy.service || fail 'Alongside mode requires the existing Caddy service to be running.'
+      command -v composer >/dev/null || fail 'Install Composer 2 before using alongside mode.'
+      check_caddy_service
+      active_fpm=$(systemctl list-units 'php*-fpm.service' --type=service --state=running --plain --no-legend |
+        awk '$1 ~ /^php8\.[0-9]+-fpm\.service$/ {sub(/^php/, "", $1); sub(/-fpm\.service$/, "", $1); print $1}' | sort -Vr)
+      [[ -n $active_fpm ]] || fail 'No running PHP-FPM service was found.'
+      printf 'Running PHP-FPM versions: %s\n' "${active_fpm//$'\n'/, }" >&3
+      php_version=$(ask 'PHP-FPM version for Credena' "${active_fpm%%$'\n'*}") || fail 'Could not read the PHP version.'
+      grep -Fxq -- "$php_version" <<< "$active_fpm" || fail 'Choose a running PHP-FPM version from the list.'
+      php_cli=/usr/bin/php$php_version
+      [[ -x $php_cli ]] || fail "Missing $php_cli."
+      if php_has "$php_cli" pdo_mysql && command -v mariadb >/dev/null &&
+         db_port=$(db_root -NBe 'SELECT @@port WHERE @@skip_networking = 0' 2>/dev/null) && [[ $db_port =~ ^[0-9]+$ ]]; then
+        database=mysql
+        [[ $(db_root -NBe "SELECT COUNT(*) FROM information_schema.SCHEMATA WHERE SCHEMA_NAME='credena'") == 0 &&
+           $(db_root -NBe "SELECT COUNT(*) FROM mysql.user WHERE User='credena'") == 0 ]] ||
+          fail 'A MariaDB database or account named credena already exists.'
+      elif php_has "$php_cli" pdo_sqlite; then
+        database=sqlite
+      else
+        fail "No usable database driver. Enable php$php_version-sqlite3 or provide local root socket access to MariaDB."
+      fi
+      ;;
+    *) fail 'Choose 1 for a new VPS or 2 to install alongside Namingo Registrar.' ;;
+  esac
+
+  php_cli=/usr/bin/php$php_version
+  fpm_binary=/usr/sbin/php-fpm$php_version
+  fpm_service=php$php_version-fpm.service
+  pool_file=/etc/php/$php_version/fpm/pool.d/credena.conf
+  [[ ! -e $pool_file && ! -L $pool_file ]] || fail "The pool file already exists: $pool_file."
+
+  panel_host=$(ask 'Credena hostname (for example, abuse.example.com)') || fail 'Could not read the hostname.'
+  panel_host=${panel_host,,}
+  valid_hostname "$panel_host" || fail 'Enter a DNS hostname without a scheme, port or path.'
+  bind_ips=()
+  if [[ $mode == 2 ]]; then
+    check_caddy_hostname "$panel_host"
+    bind_input=$(ask 'Caddy bind IPs (match the existing site if it uses bind, otherwise leave blank)') ||
+      fail 'Could not read the bind IPs.'
+    read -r -a bind_ips <<< "$bind_input"
+    # shellcheck disable=SC2016
+    "$php_cli" -r 'foreach (array_slice($argv, 1) as $ip) { if (!filter_var($ip, FILTER_VALIDATE_IP)) exit(1); }' "${bind_ips[@]}" ||
+      fail 'Enter only space-separated IPv4 or IPv6 addresses.'
+  fi
+
+  printf '\nCredena: https://%s\nInstall path: %s\nPHP: %s (dedicated pool)\nDatabase: %s\nDNS and inbound TCP ports 80/443 must already reach this VPS.\n' \
+    "$panel_host" "$APP_DIR" "$php_version" "$([[ $database == mysql ]] && printf 'Separate MariaDB database' || printf 'SQLite')" >&3
+  answer=$(ask 'Install Credena now? (y/N)' 'N') || fail 'Could not read confirmation.'
+  [[ ${answer,,} == y || ${answer,,} == yes ]] || fail 'Installation cancelled.'
+
+  umask 027
+  if [[ $mode == 1 ]]; then
+    apt-get update
+    DEBIAN_FRONTEND=noninteractive apt-get install -y ca-certificates composer caddy unzip \
+      "php$php_version-cli" "php$php_version-fpm" "php$php_version-intl" "php$php_version-mbstring" \
+      "php$php_version-sqlite3" "php$php_version-xml"
+    check_caddy_service
+    check_caddy_hostname "$panel_host"
+  fi
+  [[ -x $fpm_binary && -d $(dirname -- "$pool_file") ]] || fail "The standard PHP-FPM layout for PHP $php_version is required."
+  [[ $php_version =~ ^8\.([3-9]|[1-9][0-9]+)$ ]] || fail 'Credena requires PHP 8.3 or later in the PHP 8 series.'
+  php_has "$php_cli" intl mbstring openssl xmlwriter pdo "pdo_$database" ||
+    fail "Enable the Credena PHP extensions for $php_version in both CLI and FPM. See deploy/README.md."
+  fpm_modules=$("$fpm_binary" -m)
+  for extension in intl mbstring openssl xmlwriter "pdo_$database"; do
+    if ! grep -Fxiq -- "$extension" <<< "$fpm_modules"; then
+      fail "Enable $extension in PHP-FPM $php_version before installing."
+    fi
+  done
+  if ! getent passwd caddy >/dev/null || ! getent group caddy >/dev/null; then
+    fail 'The caddy system user and group are required.'
+  fi
+
+  stage=
+  database_created=0
+  db_user_created=0
+  system_user_created=0
+  app_published=0
+  trap cleanup_install EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  useradd --system --user-group --no-create-home --home-dir "$APP_DIR" --shell /usr/sbin/nologin credena
+  system_user_created=1
+  stage=$(mktemp -d /opt/.credena-install.XXXXXX)
+  cp -R -- "$source_dir"/{app,bin,bootstrap,composer.json,composer.lock,database,public,resources,routes} "$stage/"
+  # Build from the checkout without copying any local app configuration or state.
+  rm -f -- "$stage/public/assets/"{tabler.min.js,tabler.min.css}
+  mkdir -m 0750 "$stage/var"
+  chown -Rh credena:credena "$stage"
+  (
+    cd -- "$stage"
+    as_credena "$php_cli" "$(command -v composer)" install --no-dev --optimize-autoloader --no-interaction
+  )
+  db_name=var/credena.sqlite
+  db_settings=
+  if [[ $database == mysql ]]; then
+    db_name=credena
+    # shellcheck disable=SC2016
+    db_password=$("$php_cli" -r 'echo bin2hex(random_bytes(32));')
+    db_root -e 'CREATE DATABASE credena CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci'
+    database_created=1
+    db_root <<SQL
+CREATE USER 'credena'@'127.0.0.1' IDENTIFIED BY '$db_password';
+SQL
+    db_user_created=1
+    db_root <<'SQL'
+GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, INDEX, REFERENCES ON credena.* TO 'credena'@'127.0.0.1';
+SQL
+    printf -v db_settings 'DB_HOST=127.0.0.1\nDB_PORT=%s\nDB_USERNAME=credena\nDB_PASSWORD=%s\n' "$db_port" "$db_password"
+    unset db_password
+  fi
+  sed -e "s|^APP_URL=.*|APP_URL=https://$panel_host|" -e "s|^APP_DOMAIN=.*|APP_DOMAIN=$panel_host|" \
+    -e "s|^DB_DRIVER=.*|DB_DRIVER=$database|" -e "s|^DB_DATABASE=.*|DB_DATABASE=$db_name|" \
+    "$source_dir/env-sample" > "$stage/.env"
+  printf '%s' "$db_settings" >> "$stage/.env"
+  unset db_settings
+  chown root:credena "$stage/.env"
+  chmod 0640 "$stage/.env"
+  as_credena "$php_cli" "$stage/bin/install-db.php"
+  if [[ $database == mysql ]]; then
+    db_root <<'SQL'
+REVOKE CREATE, ALTER, INDEX, REFERENCES ON credena.* FROM 'credena'@'127.0.0.1';
+SQL
+  fi
+  create_admin
+  rm -rf -- "$stage/.config" "$stage/.cache" "$stage/.local"
+  chown -Rh root:credena "$stage"
+  chmod -R g+rX,o-rwx "$stage"
+  chown -Rh credena:credena "$stage/var"
+  chmod 0755 "$stage"
+  chmod -R a+rX "$stage/public"
+  mv -T --no-clobber -- "$stage" "$APP_DIR"
+  [[ ! -d $stage ]] || fail "The install path already exists: $APP_DIR."
+  app_published=1
+
+  render_pool | install -m 0644 /dev/stdin "$pool_file"
+  fpm_action=reload
+  if [[ $mode == 1 ]] && ! systemctl is-active --quiet "$fpm_service"; then fpm_action=start; fi
+  if ! "$fpm_binary" -t || ! systemctl "$fpm_action" "$fpm_service" || ! wait_for_fpm; then
+    rm -f -- "$pool_file"
+    if systemctl is-active --quiet "$fpm_service"; then systemctl reload "$fpm_service" || true; fi
+    fail "PHP-FPM could not load the Credena pool. App files were retained at $APP_DIR."
+  fi
+
+  caddy_action=reload
+  if [[ $mode == 1 ]]; then
+    systemctl enable "$fpm_service" caddy.service
+    if ! systemctl is-active --quiet caddy.service; then caddy_action=start; fi
+  fi
+  publish_caddy "$panel_host" "$caddy_action" "${bind_ips[@]}"
+  printf '\nCredena configured at https://%s/login\nAdministrator: %s (%s)\nApp and environment: %s\n' \
+    "$panel_host" "$admin_username" "$admin_email" "$APP_DIR"
+  printf 'Configure SMTP in %s/.env to enable registration and password reset emails.\n' "$APP_DIR"
+)
+
+if [[ ${BASH_SOURCE[0]} == "$0" ]]; then main "$@"; fi

@@ -4,6 +4,8 @@ Credena is a self-hosted Tabler panel for DNS abuse case management at registrie
 
 ## Install
 
+For a new VPS or an existing Namingo Registrar server, use the [interactive VPS installer](deploy/README.md).
+
 **Requirements:** PHP 8.3 or newer in the PHP 8 series, Composer 2, PHP extensions `intl`, `mbstring`, `openssl`, `xmlwriter`, and the PDO extension for your database. Credena ships with schemas for SQLite, MySQL/MariaDB and PostgreSQL. For MySQL/MariaDB or PostgreSQL, create an empty database and grant the application database user permission to install its schema.
 
 ```sh
