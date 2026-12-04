@@ -2,7 +2,7 @@
     "name": "terborahq/credena",
     "description": "DNS abuse case management and reporting for registries and registrars",
     "type": "project",
-    "license": "MIT",
+    "license": "AGPL-3.0-only",
     "require": {
         "php": "^8.3",
         "ext-intl": "*",
