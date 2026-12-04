@@ -1,0 +1,8 @@
+{% extends 'layouts/auth.twig' %}
+{% set pageTitle = 'Verify email' %}
+{% block content %}
+<form class="card card-md auth-card" method="post" action="{{ route('verify.email') }}">
+  {{ csrf.field|raw }}<input type="hidden" name="selector" value="{{ selector }}"><input type="hidden" name="token" value="{{ token }}">
+  <div class="card-body"><h1 class="h2 mb-3">Verify your email</h1><p class="text-secondary">Confirm that this email address belongs to you.</p><button class="btn btn-primary w-100">Verify email</button></div>
+</form>
+{% endblock %}

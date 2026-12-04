@@ -1,0 +1,13 @@
+{% extends 'layouts/auth.twig' %}
+{% set pageTitle = 'Resend verification' %}
+{% block content %}
+<form class="card card-md auth-card" method="post" action="{{ route('verify.email.resend') }}">
+  {{ csrf.field|raw }}
+  <div class="card-body">
+    <h1 class="h2 mb-3">Resend verification</h1>
+    <div class="mb-3"><label class="form-label required" for="email">Email address</label><input class="form-control" type="email" id="email" name="email" maxlength="249" required></div>
+    <button class="btn btn-primary w-100">Send verification email</button>
+  </div>
+</form>
+<div class="text-center mt-4"><a href="{{ route('login') }}">Back to sign in</a></div>
+{% endblock %}

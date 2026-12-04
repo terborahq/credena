@@ -1,0 +1,3 @@
+{% for message in flash.getMessage('success') %}<div class="alert alert-success" role="status">{{ message }}</div>{% endfor %}
+{% for message in flash.getMessage('error') %}<div class="alert alert-danger" role="alert">{{ message }}</div>{% endfor %}
+{% if formError %}<div class="alert alert-danger" role="alert">{{ formError }}</div>{% endif %}

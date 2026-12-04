@@ -1,0 +1,9 @@
+{% extends auth.active ? 'layouts/app.twig' : 'layouts/auth.twig' %}
+{% set pageTitle = 'Page unavailable' %}
+{% block content %}
+<div class="card"><div class="card-body py-5 text-center">
+  <h1 class="h2">Page unavailable</h1>
+  <p class="text-secondary">{{ message }}</p>
+  <a class="btn btn-primary" href="{{ route('index') }}">Return to Credena</a>
+</div></div>
+{% endblock %}

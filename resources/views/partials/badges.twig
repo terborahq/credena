@@ -1,0 +1,12 @@
+{% macro status(value, catalog) %}
+{% set hues = {open:'teal',pending:'yellow',closed:'secondary'} %}
+<span class="badge bg-{{ hues[value]|default('secondary') }}-lt"><span class="badge-dot"></span>{{ catalog.statuses[value]|default(value) }}</span>
+{% endmacro %}
+{% macro priority(value, catalog) %}
+{% set hues = {critical:'red',high:'orange',normal:'blue',low:'secondary'} %}
+<span class="badge bg-{{ hues[value]|default('secondary') }}-lt">{{ catalog.priorities[value]|default(value) }}</span>
+{% endmacro %}
+{% macro disposition(value, catalog) %}
+{% set hues = {suspected:'yellow',confirmed:'red',mitigated:'teal',false_positive:'secondary'} %}
+<span class="badge bg-{{ hues[value]|default('secondary') }}-lt">{{ catalog.dispositions[value]|default(value) }}</span>
+{% endmacro %}

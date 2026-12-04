@@ -1,0 +1,31 @@
+{% extends 'layouts/app.twig' %}
+{% set nav = 'users' %}
+{% set pageTitle = editing ? 'Manage user' : 'New user' %}
+{% import 'partials/icons.twig' as i %}
+{% import 'partials/form.twig' as f %}
+{% block content %}
+{% set isSelf = editing and auth.id == user.id %}
+<a class="back-link" href="{{ route('users') }}">{{ i.icon('back','icon icon-sm') }} Users</a>
+<div class="page-heading"><div><h1>{{ editing ? ('Manage ' ~ user.username) : 'New user' }}</h1><p>{{ editing ? user.email : 'Create an account and select its access level.' }}</p></div></div>
+<div class="row justify-content-center"><div class="col-lg-9 col-xl-8">
+<form class="card" method="post" action="{{ editing ? route('user.edit',{id:user.id}) : route('user.new') }}">
+  {{ csrf.field|raw }}
+  <div class="card-header section-heading"><h2 class="card-title">Account settings</h2></div>
+  <div class="card-body"><div class="row g-3">
+    <div class="col-md-6"><label class="form-label required" for="username">Username</label><input class="form-control" id="username" name="username" value="{{ user.username }}" maxlength="50" required></div>
+    <div class="col-md-6"><label class="form-label {{ isSelf ? '' : 'required' }}" for="email">Email</label><input class="form-control" id="email" name="email" type="email" value="{{ user.email }}" maxlength="249" {{ isSelf ? 'readonly' : 'required' }}>{% if editing and not isSelf %}<div class="form-hint">If you change the address, set its verification status below.</div>{% endif %}</div>
+    <div class="col-md-6">{{ f.select('roles_mask','Role',{0:'Administrator',4:'Analyst'},user.roles_mask) }}</div>
+    <div class="col-md-6">{{ f.select('panel_access','Approval',{0:'Awaiting approval',1:'Approved'},user.panel_access) }}</div>
+    <div class="col-md-6">{{ f.select('status','Account status',{0:'Enabled',5:'Suspended'},user.status) }}</div>
+    <div class="col-md-6">{{ f.select('verified','Email verification',{0:'Unverified',1:'Verified'},user.verified) }}</div>
+    {% if not editing or auth.id != user.id %}
+    <div class="col-md-6"><label class="form-label {{ editing ? '' : 'required' }}" for="password">{{ editing ? 'New password' : 'Password' }}</label><input class="form-control" id="password" name="password" type="password" minlength="12" maxlength="255" autocomplete="new-password" {{ editing ? '' : 'required' }}>
+      {% if editing %}<div class="form-hint">Leave blank to keep the current password.</div>{% endif %}</div>
+    <div class="col-md-6"><label class="form-label" for="password_confirmation">Confirm password</label><input class="form-control" id="password_confirmation" name="password_confirmation" type="password" minlength="12" maxlength="255" autocomplete="new-password" {{ editing ? '' : 'required' }}></div>
+    {% if editing and user.auth_method != 'password' %}<div class="col-12"><label class="form-check"><input class="form-check-input" type="checkbox" name="clear_mfa" value="yes"><span class="form-check-label">Clear the authenticator or passkeys and require password sign-in</span></label></div>{% endif %}
+    {% endif %}
+  </div></div>
+  <div class="card-footer text-end"><a class="btn btn-ghost-secondary" href="{{ route('users') }}">Cancel</a> <button class="btn btn-primary">{{ editing ? 'Save user' : 'Create user' }}</button></div>
+</form>
+</div></div>
+{% endblock %}

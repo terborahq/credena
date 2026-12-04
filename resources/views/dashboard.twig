@@ -1,0 +1,96 @@
+{% extends 'layouts/app.twig' %}
+{% set nav = 'home' %}
+{% import 'partials/icons.twig' as i %}
+{% import 'partials/badges.twig' as b %}
+{% block content %}
+<section class="dashboard-hero mb-4" aria-labelledby="dashboard-title">
+  <div class="hero-grid" aria-hidden="true"><div></div><div></div><div></div><span></span><span></span><span></span></div>
+  <div class="hero-content">
+    <div class="hero-context">{{ i.icon('shield') }} <span>DNS abuse operations</span></div>
+    <h1 id="dashboard-title">Abuse overview</h1>
+    <p>Review reports, coordinate mitigation and track what’s still open.</p>
+    <div class="d-flex flex-wrap gap-2 mt-4">
+      <a class="btn btn-hero" href="{{ route('case.new') }}">{{ i.icon('plus') }} New case</a>
+      <a class="btn btn-hero-outline" href="{{ route('cases') }}">View case queue {{ i.icon('arrow') }}</a>
+    </div>
+  </div>
+</section>
+<div class="row row-cards mb-4">
+  {% for metric in [
+    {key:'active', label:'Active cases', icon:'cases', color:'teal', note:'Open and pending'},
+    {key:'urgent', label:'High or critical', icon:'urgent', color:'red', note:'Active cases'},
+    {key:'pending', label:'Pending', icon:'clock', color:'yellow', note:'Awaiting follow-up'},
+    {key:'assigned', label:'Assigned to you', icon:'profile', color:'blue', note:'Active cases'}
+  ] %}
+  <div class="col-6 col-lg-3">
+    <div class="card h-100 metric-card">
+      <div class="card-body">
+        <div class="d-flex justify-content-between align-items-start gap-2">
+          <div class="text-secondary fw-medium">{{ metric.label }}</div>
+          <span class="metric-icon bg-{{ metric.color }}-lt">{{ i.icon(metric.icon) }}</span>
+        </div>
+        <div class="metric-value">{{ counts[metric.key]|number_format }}</div>
+        <div class="small text-secondary">{{ metric.note }}</div>
+      </div>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+<div class="row row-cards">
+  <div class="col-xl-8">
+    <div class="card h-100">
+      <div class="card-header section-heading">
+        <div><h2 class="card-title">Recent cases</h2><div class="text-secondary small mt-1">Ordered by latest activity</div></div>
+        <a class="btn btn-ghost-primary ms-auto" href="{{ route('cases') }}">All cases {{ i.icon('arrow') }}</a>
+      </div>
+      {% if recent %}
+        {% include 'cases/table.twig' with {rows:recent,dashboard:true} %}
+      {% else %}
+        <div class="empty-state">
+          <div class="empty-icon bg-teal-lt">{{ i.icon('cases') }}</div>
+          <h3>No cases yet</h3>
+          <p>Add a domain report to start tracking evidence and actions.</p>
+          <a class="btn btn-primary" href="{{ route('case.new') }}">{{ i.icon('plus') }} Create your first case</a>
+        </div>
+      {% endif %}
+    </div>
+  </div>
+  <div class="col-xl-4">
+    <div class="card h-100">
+      <div class="card-header section-heading"><div><h2 class="card-title">Active threat mix</h2><div class="text-secondary small mt-1">Open and pending by category</div></div></div>
+      <div class="card-body">
+      {% if mix %}
+        {% for item in mix %}
+        <div class="mix-row">
+          <div class="d-flex justify-content-between gap-3 mb-2"><span>{{ catalog.categories[item.category] }}</span><strong>{{ item.total }}</strong></div>
+          <progress class="meter" max="{{ counts.active }}" value="{{ item.total }}" aria-label="{{ catalog.categories[item.category] }}"></progress>
+        </div>
+        {% endfor %}
+      {% else %}
+        <div class="empty-state compact"><div class="empty-icon bg-teal-lt">{{ i.icon('statistics') }}</div><p class="mb-0">No active threats in the queue.</p></div>
+      {% endif %}
+      </div>
+      <div class="card-footer bg-transparent"><a href="{{ route('statistics') }}" class="text-primary fw-medium d-inline-flex align-items-center gap-1">View statistics {{ i.icon('arrow','icon icon-sm') }}</a></div>
+    </div>
+  </div>
+  {% if activity %}
+  <div class="col-12">
+    <section class="card">
+      <div class="card-header section-heading"><h2 class="card-title">Latest activity</h2></div>
+      <div class="list-group list-group-flush">
+      {% for event in activity %}
+        <div class="list-group-item d-flex align-items-center gap-3">
+          <span class="metric-icon bg-teal-lt">{{ i.icon(event.event_type == 'action' ? 'shield' : 'signal') }}</span>
+          <div class="min-w-0">
+            <a class="fw-semibold" href="{{ route('case',{reference:event.reference},{tab:'timeline'}) }}">{{ event.action_type ? catalog.actions[event.action_type] : catalog.events[event.event_type]|default(event.event_type) }}</a>
+            <span class="d-block small text-secondary">{{ event.reference }}{% if event.domain %} · {{ event.domain }}{% endif %}{% if event.username %} · {{ event.username }}{% endif %}</span>
+          </div>
+          <span class="small text-secondary ms-auto text-end">{{ event.occurred_at|date('M j, H:i','UTC') }} UTC</span>
+        </div>
+      {% endfor %}
+      </div>
+    </section>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

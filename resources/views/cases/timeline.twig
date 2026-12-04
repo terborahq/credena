@@ -1,0 +1,41 @@
+{% import 'partials/icons.twig' as i %}
+{% import 'partials/form.twig' as f %}
+<div class="row row-cards">
+  <div class="col-lg-7">
+    <section class="card">
+      <div class="card-header section-heading"><div><h2 class="card-title">Threat timeline</h2><div class="small text-secondary mt-1">Discovery, evidence, decisions and follow-up</div></div></div>
+      <div class="card-body">
+        <ol class="event-list">
+          {% for event in events %}
+          <li>
+            <span class="event-icon {{ event.event_type == 'action' ? 'bg-teal-lt' : 'bg-secondary-lt' }}">{{ i.icon(event.event_type == 'action' ? 'shield' : 'clock','icon icon-sm') }}</span>
+            <div class="d-flex flex-wrap align-items-center gap-2"><strong>{{ event.action_type ? catalog.actions[event.action_type] : catalog.events[event.event_type]|default(event.event_type) }}</strong>{% if event.outcome %}<span class="badge bg-blue-lt">{{ catalog.outcomes[event.outcome] }}</span>{% endif %}</div>
+            <div class="small text-secondary">{{ event.occurred_at|date('M j, Y H:i','UTC') }} UTC{% if event.username %} · {{ event.username }}{% endif %}{% if event.domain %} · {{ event.domain }}{% endif %}</div>
+            {% if event.detail %}<div class="text-flow mt-2">{{ event.detail }}</div>{% endif %}
+          </li>
+          {% else %}
+          <li>No events on this page.</li>
+          {% endfor %}
+        </ol>
+      </div>
+      {% if page > 1 or older %}<div class="card-footer d-flex gap-2">
+        {% if page > 1 %}<a class="btn" href="{{ route('case',{reference:case.reference},{tab:'timeline',page:page-1}) }}">Newer events</a>{% endif %}
+        {% if older %}<a class="btn" href="{{ route('case',{reference:case.reference},{tab:'timeline',page:page+1}) }}">Older events</a>{% endif %}
+      </div>{% endif %}
+    </section>
+  </div>
+  <div class="col-lg-5">
+    <form id="record-action" class="card" method="post" action="{{ route('case.change',{reference:case.reference,operation:'action'}) }}">
+      {{ csrf.field|raw }}
+      <div class="card-header section-heading"><div><h2 class="card-title">Record action</h2><div class="small text-secondary mt-1">Log a decision or action carried out by your team.</div></div></div>
+      <div class="card-body d-grid gap-3">
+        {{ f.select('action_type','Action',catalog.actions,null,'Choose an action') }}
+        {{ f.select('outcome','Outcome',catalog.outcomes,'completed') }}
+        <div><label class="form-label" for="domain_id">Applies to</label><select class="form-select" name="domain_id" id="domain_id"><option value="">Entire case</option>{% for domain in domains %}<option value="{{ domain.id }}">{{ domain.domain }}</option>{% endfor %}</select></div>
+        <div><label class="form-label" for="occurred_at">Action time (UTC)</label><input class="form-control" id="occurred_at" name="occurred_at" type="datetime-local"><div class="form-hint">Defaults to the current time.</div></div>
+        <div><label class="form-label required" for="detail">Details</label><textarea class="form-control" id="detail" name="detail" maxlength="5000" rows="4" required placeholder="What was done, why, and the result"></textarea></div>
+      </div>
+      <div class="card-footer text-end"><button class="btn btn-primary">Record action</button></div>
+    </form>
+  </div>
+</div>

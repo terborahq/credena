@@ -1,0 +1,38 @@
+{% extends 'layouts/share.twig' %}
+{% set pageTitle = case.reference %}
+{% import 'partials/badges.twig' as b %}
+{% import 'partials/icons.twig' as i %}
+{% block content %}
+<div class="page-heading">
+  <div><div class="mb-2">{{ b.status(case.status,catalog) }}</div><h1>{{ case.reference }}</h1><p>{{ catalog.categories[case.category] }}</p></div>
+</div>
+<section class="card mb-4">
+  <div class="card-header section-heading"><h2 class="card-title">Case details</h2></div>
+  <div class="card-body">
+    {% if case.shared_summary %}<div class="text-flow mb-3">{{ case.shared_summary }}</div>{% endif %}
+    <div class="d-flex gap-2 flex-wrap">{% for domain in domains %}<span class="badge bg-teal-lt mono domain-label">{{ domain }}</span>{% endfor %}</div>
+  </div>
+</section>
+<section class="card">
+  <div class="card-header section-heading"><h2 class="card-title">Conversation</h2></div>
+  <div class="card-body">
+    {% include 'cases/thread.twig' with {publicView:true} %}
+    {% if page > 1 or older %}<div class="d-flex gap-2 mt-3">
+      {% if page > 1 %}<a class="btn btn-sm" href="{{ route('share',{token:token},{page:page-1}) }}">Newer messages</a>{% endif %}
+      {% if older %}<a class="btn btn-sm" href="{{ route('share',{token:token},{page:page+1}) }}">Older messages</a>{% endif %}
+    </div>{% endif %}
+  </div>
+  {% if case.status == 'closed' %}
+    <div class="card-footer text-secondary">This case is closed. The conversation is read-only.</div>
+  {% else %}
+    <form method="post" action="{{ route('share',{token:token}) }}" class="card-footer">
+      {{ csrf.field|raw }}
+      {% if error %}<div class="alert alert-danger" role="alert">{{ error }}</div>{% endif %}
+      <div class="mb-3"><label for="guest_name" class="form-label required">Your name or organization</label><input class="form-control" name="guest_name" id="guest_name" maxlength="120" value="{{ values.guest_name }}" required></div>
+      <div class="mb-3"><label for="body" class="form-label required">Reply</label><textarea class="form-control" rows="4" name="body" id="body" maxlength="5000" required>{{ values.body }}</textarea></div>
+      <div class="text-end"><button class="btn btn-primary">{{ i.icon('chat') }} Send reply</button></div>
+    </form>
+  {% endif %}
+</section>
+<p class="small text-secondary mt-3">Link expires {{ case.expires_at|date('M j, Y H:i','UTC') }} UTC.</p>
+{% endblock %}

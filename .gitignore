@@ -1,0 +1,6 @@
+/.env
+/vendor/
+/var/*
+!/var/.gitignore
+/public/assets/tabler.min.css
+/public/assets/tabler.min.js

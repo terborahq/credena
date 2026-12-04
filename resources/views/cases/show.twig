@@ -1,0 +1,24 @@
+{% extends 'layouts/app.twig' %}
+{% set nav = 'cases' %}
+{% set pageTitle = case.reference %}
+{% import 'partials/icons.twig' as i %}
+{% import 'partials/badges.twig' as b %}
+{% block content %}
+<a class="back-link" href="{{ route('cases') }}">{{ i.icon('back','icon icon-sm') }} Cases</a>
+<div class="page-heading">
+  <div>
+    <div class="d-flex gap-2 flex-wrap align-items-center mb-2"><span class="mono small text-secondary fw-semibold">{{ case.reference }}</span>{{ b.status(case.status,catalog) }} {{ b.priority(case.priority,catalog) }}</div>
+    <h1 class="case-title">{{ (domains|first).domain }}</h1>
+    <p>{{ catalog.categories[case.category] }} · {{ catalog.sources[case.source] }}{% if domains|length > 1 %} · {{ domains|length }} domains{% endif %}</p>
+  </div>
+  {% if tab != 'timeline' %}<a class="btn btn-primary" href="{{ route('case',{reference:case.reference},{tab:'timeline'}) }}#record-action">{{ i.icon('plus') }} Record action</a>{% endif %}
+</div>
+<nav class="nav nav-tabs case-tabs mb-4" aria-label="Case views">
+  {% for key,label in tabs %}
+    <a class="nav-link {{ tab == key ? 'active' }}" {% if tab == key %}aria-current="page"{% endif %} href="{{ route('case',{reference:case.reference},{tab:key}) }}">
+      {{ i.icon({overview:'cases',conversation:'chat',timeline:'clock'}[key]) }} {{ label }}
+    </a>
+  {% endfor %}
+</nav>
+{% include 'cases/' ~ tab ~ '.twig' %}
+{% endblock %}

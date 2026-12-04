@@ -1,2 +1,71 @@
-# credena
-DNS abuse monitoring, brand protection and domain security for registries, registrars and brands.
+# Credena
+
+Credena is a self-hosted Tabler panel for DNS abuse case management at registries and registrars. It uses the Slim, Twig and Pinga Auth skeleton from [Foundry](https://github.com/terborahq/foundry) and follows the horizontal layout used by [Namingo Reseller](https://github.com/getnamingo/reseller).
+
+## Install
+
+**Requirements:** PHP 8.3 or newer in the PHP 8 series, Composer 2, PHP extensions `intl`, `mbstring`, `openssl`, `xmlwriter`, and the PDO extension for your database. Credena ships with schemas for SQLite, MySQL/MariaDB and PostgreSQL. For MySQL/MariaDB or PostgreSQL, create an empty database and grant the application database user permission to install its schema.
+
+```sh
+composer install --no-dev --optimize-autoloader
+cp env-sample .env
+php bin/install-db.php
+php bin/create-admin-user.php admin@example.com admin
+```
+
+The Composer install copies the pinned Tabler CSS and JavaScript into `public/assets`. The administrator command prompts for a password. The database installer is intended for an empty database.
+
+For quick local evaluation, leave `DB_DRIVER=sqlite` and set the following in `.env` before starting the development server.
+
+```dotenv
+APP_ENV=local
+APP_URL=http://localhost:8080
+APP_DOMAIN=localhost
+ALLOW_INSECURE_LOCAL=true
+```
+
+```sh
+php -S localhost:8080 -t public bin/router.php
+```
+
+Open [http://localhost:8080](http://localhost:8080) and sign in with the administrator you created.
+
+For a deployment, set `APP_URL` to the public HTTPS origin and `APP_DOMAIN` to its hostname. Serve Credena at the root of a dedicated virtual host with **`public/` as the document root**. Route requests for missing files to `public/index.php`. Keep `.env`, the database and `var/` outside the document root. The PHP process needs write access to `var/` for sessions, Twig cache and the default SQLite database. Standard Apache rewrite rules are included in `public/.htaccess`. On Nginx, use `try_files $uri $uri/ /index.php?$query_string;` in `location /` and send `/index.php` to PHP-FPM.
+
+### Email and accounts
+
+Set `MAIL_DRIVER=smtp` and configure the SMTP settings in `.env` to enable verification and password reset emails. Use `tls` for STARTTLS or `ssl` for implicit TLS. A trusted local relay may use an empty encryption setting. Without SMTP, administrators can create verified accounts and set passwords directly. Set `ALLOW_REGISTRATION=false` to keep account creation administrator-only.
+
+Self-registered users verify their address and await approval. Administrators can create accounts, review pending users, assign roles, suspend access, update another user’s email, set a new password and clear a lost sign-in method. Approved analysts and administrators work in the same case queue. The installation serves one team. Only administrators can manage users.
+
+Authenticator apps are supported. To enable passkeys, set `WEB_AUTHN_ENABLED=true`, configure `APP_URL` and `APP_DOMAIN`, and set `WEBAUTHN_DUMMY_SECRET` to a random value such as the output of `php -r 'echo bin2hex(random_bytes(32)), PHP_EOL;'`.
+
+## Cases and evidence
+
+1. Open a case with one or more domain names, a category, a priority and an optional note, discovery time and assignee. Credena normalizes internationalized domains to their ASCII DNS form.
+2. Open a domain in the case to add time-stamped snapshots of DNS, registrar and abuse-contact details, hosting and IP/network details, registry statuses and WHOIS/RDAP events. Evidence fields are optional, and a new snapshot preserves prior captures.
+3. Record each abuse database or feed sighting with its own first-seen, last-seen and optional delisting time. Credena derives the observed span from those timestamps. Mark the domain suspected, confirmed, mitigated or a false positive.
+4. Record actions such as contacting a registrar, referring a report, suspending a domain or verifying mitigation. Each action records its scope, outcome, details and time alongside discovery, evidence and case changes on the threat timeline.
+
+Use **Conversation** for internal notes and recipient replies. Create a separate share link for each recipient. The link allows access to the domain list, category, current status, shared summary and that recipient’s thread. Internal notes, other recipient threads, the timeline and evidence are private. Links expire, can be revoked and are shown in full once. Credena stores a SHA-256 hash of each bearer token. Closed cases accept internal follow-ups and display a read-only guest conversation. Configure access logging to omit tokens in `/share/` paths and verification and reset query strings.
+
+## Statistics and Specification 11
+
+The Statistics panel groups discoveries by day, category, source and current case status. It summarizes actions by outcome and exports the report and domain list to CSV. Case metrics use the discovery time. Actions use the action time. Completed, partial and failed monitoring runs use their finish time, and reviewed counts are domain checks across runs. Reports count suspected cases and display the current case and domain assessments.
+
+The category list and reporting fields are informed by [ICANN’s Specification 11(3)(b) advisory](https://www.icann.org/en/contracted-parties/advisories/documents/advisory-new-gtld-registry-agreement-specification-11-3b-08-06-2017-en/). The **Spam as a delivery vector** category follows [ICANN’s description of the DNS Abuse amendments](https://www.icann.org/en/announcements/details/new-report-icanns-enforcement-of-dns-abuse-mitigation-requirements-08-11-2024-en). This first release records cases and responses. Periodic technical analysis and an operator’s retention process are separate work needed for a Spec 11 monitoring program.
+
+## Stage 2 integration
+
+Monitoring jobs can load `bootstrap/database.php` from PHP CLI and use the same `App\Models\CaseStore` that serves the panel.
+
+- Store one `monitoring_runs` record per source, scope and execution, with a stable `run_key`, UTC start and finish timestamps, run status, and reviewed and failed domain counts. Use the ASCII TLD without its leading dot for a single-TLD scope so it matches the Statistics filter. Store Unix timestamps in seconds. Keep these records with the evidence and export reports for your retention process.
+- Call `CaseStore::create($case, $domains, null, 'monitoring', $intakeKey)` with a reproducible intake key. It returns the existing case reference for duplicate intake. The case payload accepts `category`, `priority` and optional `note`, `discovered_at` and `assigned_to`. Category and priority values are in `Catalog`.
+- Look up the reference and its domains, then append evidence and detections through the store. Pass `run_id` with detection data for scan provenance. Update a known detection’s last-seen and delisting timestamps as the source changes. Avoid re-adding existing snapshots and detections on retries.
+- Represent DNS records, IP details, domain statuses and registration events as JSON arrays in snapshots. Store observed registration events as supplied by the source. Preserve the capture time and the original source’s reference for follow-up.
+
+The panel writes timeline records for domain evidence and case actions. It does no live querying or domain mitigation.
+
+## License
+
+MIT. Foundry’s copyright and license are preserved in [LICENSE](LICENSE). Tabler is installed through the pinned Composer dependency. Inter’s license is included in [Inter-LICENSE.txt](public/assets/fonts/Inter-LICENSE.txt).

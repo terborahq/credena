@@ -1,0 +1,19 @@
+{% import 'partials/badges.twig' as b %}
+{% import 'partials/icons.twig' as i %}
+<div class="table-responsive">
+<table class="table table-vcenter card-table table-hover queue-table">
+  <thead><tr><th>Case / domain</th><th{% if dashboard %} class="d-none d-sm-table-cell"{% endif %}>Category</th><th>Priority</th><th>Status</th>{% if not dashboard %}<th>Assignee</th><th>Updated (UTC)</th>{% endif %}<th class="w-1" aria-label="Open case"></th></tr></thead>
+  <tbody>
+    {% for case in rows %}
+    <tr>
+      <td><a class="case-domain fw-semibold" href="{{ route('case',{reference:case.reference}) }}">{{ case.first_domain }}</a><div class="small text-secondary mt-1">{{ case.reference }}{% if case.domain_count > 1 %} · +{{ case.domain_count - 1 }} more{% endif %}</div></td>
+      <td{% if dashboard %} class="d-none d-sm-table-cell"{% endif %}>{{ catalog.categories[case.category] }}</td>
+      <td>{{ b.priority(case.priority,catalog) }}</td>
+      <td>{{ b.status(case.status,catalog) }}</td>
+      {% if not dashboard %}<td>{{ case.assignee|default('Unassigned') }}</td><td class="text-secondary text-nowrap">{{ case.updated_at|date('M j, Y H:i','UTC') }}</td>{% endif %}
+      <td><a class="btn btn-icon btn-ghost-secondary" aria-label="Open {{ case.reference }}" href="{{ route('case',{reference:case.reference}) }}">{{ i.icon('chevron') }}</a></td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>

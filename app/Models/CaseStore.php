@@ -1,0 +1,393 @@
+<?php
+
+namespace App\Models;
+
+use InvalidArgumentException;
+
+final class CaseStore extends Store
+{
+    private const SELECT_CASE = 'SELECT c.*, owner.username AS assignee,
+        (SELECT MIN(d.domain) FROM case_domains d WHERE d.case_id = c.id) AS first_domain,
+        (SELECT COUNT(*) FROM case_domains d WHERE d.case_id = c.id) AS domain_count
+        FROM abuse_cases c LEFT JOIN users owner ON owner.id = c.assigned_to';
+
+    public function queue(array $filters, int $userId, int $page): array
+    {
+        $clauses = [];
+        $parameters = [];
+        foreach (['status', 'category', 'priority', 'source'] as $filter) {
+            if (!empty($filters[$filter])) {
+                $clauses[] = "c.$filter = ?";
+                $parameters[] = $filters[$filter];
+            }
+        }
+        if (!empty($filters['assignee'])) {
+            if ($filters['assignee'] === 'unassigned') {
+                $clauses[] = 'c.assigned_to IS NULL';
+            } else {
+                $clauses[] = 'c.assigned_to = ?';
+                $parameters[] = $userId;
+            }
+        }
+        if (!empty($filters['q'])) {
+            $needle = strtolower($filters['q']);
+            if (str_contains($needle, '.') && preg_match('/[^\x00-\x7F]/', $needle)) {
+                $needle = idn_to_ascii($needle, IDNA_NONTRANSITIONAL_TO_ASCII, INTL_IDNA_VARIANT_UTS46) ?: $needle;
+            }
+            $match = '%' . strtr($needle, ['!' => '!!', '%' => '!%', '_' => '!_']) . '%';
+            $clauses[] = "(LOWER(c.reference) LIKE ? ESCAPE '!' OR EXISTS (
+                SELECT 1 FROM case_domains d WHERE d.case_id = c.id AND d.domain LIKE ? ESCAPE '!'))";
+            $parameters[] = $match;
+            $parameters[] = $match;
+        }
+        $where = $clauses ? ' WHERE ' . implode(' AND ', $clauses) : '';
+        $total = (int) $this->query('SELECT COUNT(*) FROM abuse_cases c' . $where, $parameters)->fetchColumn();
+        $pages = max(1, (int) ceil($total / 25));
+        $page = min($page, $pages);
+        $offset = ($page - 1) * 25;
+        $rows = $this->rows(self::SELECT_CASE . $where . " ORDER BY c.updated_at DESC, c.id DESC LIMIT 25 OFFSET $offset", $parameters);
+        return compact('rows', 'total', 'pages', 'page');
+    }
+
+    public function dashboard(int $userId): array
+    {
+        $counts = $this->row("SELECT
+            COUNT(CASE WHEN status <> 'closed' THEN 1 END) AS active,
+            COUNT(CASE WHEN status <> 'closed' AND priority IN ('critical','high') THEN 1 END) AS urgent,
+            COUNT(CASE WHEN status = 'pending' THEN 1 END) AS pending,
+            COUNT(CASE WHEN status <> 'closed' AND assigned_to = ? THEN 1 END) AS assigned
+            FROM abuse_cases", [$userId]);
+        $recent = $this->rows(self::SELECT_CASE . ' ORDER BY c.updated_at DESC, c.id DESC LIMIT 6');
+        $activity = $this->rows('SELECT e.event_type, e.action_type, e.occurred_at, c.reference, u.username, d.domain
+            FROM case_events e JOIN abuse_cases c ON c.id = e.case_id
+            LEFT JOIN users u ON e.actor_id = u.id LEFT JOIN case_domains d ON d.id = e.domain_id
+            ORDER BY e.id DESC LIMIT 6');
+        $mix = $this->rows("SELECT category, COUNT(*) AS total FROM abuse_cases WHERE status <> 'closed'
+            GROUP BY category ORDER BY total DESC, category");
+        return compact('counts', 'recent', 'activity', 'mix');
+    }
+
+    public function find(string $reference): ?array
+    {
+        return $this->row('SELECT c.*, u.username AS assignee, opener.username AS reporter FROM abuse_cases c
+            LEFT JOIN users u ON c.assigned_to = u.id LEFT JOIN users opener ON c.opened_by = opener.id
+            WHERE c.reference = ?', [$reference]);
+    }
+
+    public function domains(int $caseId): array
+    {
+        return $this->rows('SELECT * FROM case_domains WHERE case_id = ? ORDER BY domain, id', [$caseId]);
+    }
+
+    public function timeline(int $caseId, int $page = 1): array
+    {
+        $offset = ($page - 1) * 51;
+        return $this->rows("SELECT e.*, u.username, d.domain
+            FROM case_events e LEFT JOIN users u ON e.actor_id = u.id LEFT JOIN case_domains d ON d.id = e.domain_id
+            WHERE e.case_id = ? ORDER BY e.occurred_at DESC, e.id DESC LIMIT 52 OFFSET $offset", [$caseId]);
+    }
+
+    public function evidence(int $caseId, int $domainId): ?array
+    {
+        $domain = $this->row('SELECT * FROM case_domains WHERE case_id = ? AND id = ?', [$caseId, $domainId]);
+        if (!$domain) {
+            return null;
+        }
+        $snapshots = $this->rows('SELECT s.*, u.username FROM domain_snapshots s LEFT JOIN users u ON u.id = s.captured_by
+            WHERE s.case_domain_id = ? ORDER BY s.captured_at DESC, s.id DESC', [$domainId]);
+        $detections = $this->rows('SELECT n.*, r.run_key FROM domain_detections n LEFT JOIN monitoring_runs r ON r.id = n.run_id
+            WHERE n.case_domain_id = ? ORDER BY n.first_seen_at DESC, n.id DESC', [$domainId]);
+        return compact('domain', 'snapshots', 'detections');
+    }
+
+    public function shares(int $caseId): array
+    {
+        return $this->rows('SELECT id, label, created_at, expires_at, revoked_at, last_reply_at
+            FROM case_shares WHERE case_id = ? ORDER BY id DESC', [$caseId]);
+    }
+
+    public function messages(int $caseId, ?int $shareId, int $page = 1): array
+    {
+        $offset = ($page - 1) * 50;
+        $scope = $shareId === null ? 'm.share_id IS NULL' : 'm.share_id = ?';
+        $parameters = $shareId === null ? [$caseId] : [$caseId, $shareId];
+        $result = $this->rows("SELECT m.*, u.username FROM case_messages m LEFT JOIN users u ON u.id = m.author_id
+            WHERE m.case_id = ? AND $scope ORDER BY m.id DESC LIMIT 51 OFFSET $offset", $parameters);
+        return ['older' => count($result) > 50, 'messages' => array_reverse(array_slice($result, 0, 50))];
+    }
+
+    /**
+     * Use source=monitoring with a stable intake key for repeatable automated intake.
+     * Cron workers can call the same method as the panel.
+     */
+    public function create(array $case, array $domains, ?int $actor, string $source = 'manual', ?string $intakeKey = null): string
+    {
+        $domains = array_values(array_unique(array_map(Domains::normalize(...), $domains)));
+        if (!$domains) {
+            throw new InvalidArgumentException('Add at least one valid domain.');
+        }
+        if (!isset(Catalog::SOURCES[$source]) || ($source === 'monitoring' && !$intakeKey)) {
+            throw new InvalidArgumentException('A monitoring case requires a stable intake key.');
+        }
+        try {
+            return $this->transaction(function () use ($case, $domains, $actor, $source, $intakeKey) {
+                $now = time();
+                $reference = 'CR-' . strtoupper(bin2hex(random_bytes(6)));
+                $this->validateAssignee($case['assigned_to'] ?? null);
+                $caseId = $this->insert('abuse_cases', [
+                    'reference' => $reference, 'category' => $case['category'], 'priority' => $case['priority'],
+                    'note' => $case['note'] ?? '', 'assigned_to' => $case['assigned_to'] ?? null,
+                    'discovered_at' => $case['discovered_at'] ?? $now, 'status' => 'open', 'source' => $source,
+                    'intake_key' => $intakeKey, 'opened_by' => $actor, 'created_at' => $now, 'updated_at' => $now,
+                ]);
+                foreach ($domains as $domain) {
+                    $this->insertDomain($caseId, $domain);
+                }
+                $this->event($caseId, 'discovered', Catalog::SOURCES[$source], $actor, occurredAt: $case['discovered_at'] ?? $now);
+                return $reference;
+            });
+        } catch (\PDOException $error) {
+            if ($intakeKey !== null && str_starts_with($error->getCode(), '23')) {
+                $existing = $this->row('SELECT reference FROM abuse_cases WHERE intake_key = ?', [$intakeKey]);
+                if ($existing) {
+                    return $existing['reference'];
+                }
+            }
+            throw $error;
+        }
+    }
+
+    public function updateCase(int $caseId, int $actor, array $data): void
+    {
+        $this->write($caseId, function (array $current) use ($caseId, $actor, $data) {
+            if ($current['edit_version'] != $data['version']) {
+                throw new InvalidArgumentException('This case changed while you were editing. Reload it and try again.');
+            }
+            $changes = [];
+            foreach (['status' => Catalog::STATUSES, 'category' => Catalog::CATEGORIES, 'priority' => Catalog::PRIORITIES] as $key => $labels) {
+                if ($current[$key] !== $data[$key]) {
+                    $changes[] = ucfirst($key) . ' changed from ' . $labels[$current[$key]] . ' to ' . $labels[$data[$key]] . '.';
+                }
+            }
+            if ((int) $current['assigned_to'] !== (int) $data['assigned_to']) {
+                $this->validateAssignee($data['assigned_to']);
+                $old = $current['assigned_to'] ? (new Accounts($this->pdo))->account((int) $current['assigned_to']) : null;
+                $new = $data['assigned_to'] ? (new Accounts($this->pdo))->account($data['assigned_to']) : null;
+                $changes[] = 'Assignee changed from ' . ($old['username'] ?? 'unassigned') . ' to ' . ($new['username'] ?? 'unassigned') . '.';
+            }
+            if ($current['note'] !== $data['note']) {
+                $changes[] = 'Internal case notes updated.';
+            }
+            if ($current['shared_summary'] !== $data['shared_summary']) {
+                $changes[] = 'Shared summary updated.';
+            }
+            if ($changes === []) {
+                return;
+            }
+            $closed = $data['status'] === 'closed' ? ($current['closed_at'] ?? time()) : null;
+            $this->query('UPDATE abuse_cases SET category = ?, priority = ?, status = ?, note = ?, assigned_to = ?,
+                shared_summary = ?, closed_at = ? WHERE id = ?', [
+                $data['category'], $data['priority'], $data['status'], $data['note'], $data['assigned_to'],
+                $data['shared_summary'], $closed, $caseId,
+            ]);
+            $this->event($caseId, 'case_updated', implode("\n", $changes), $actor);
+        });
+    }
+
+    public function addDomains(int $caseId, int $actor, array $domains): void
+    {
+        $this->write($caseId, function () use ($caseId, $actor, $domains) {
+            $existing = array_column($this->domains($caseId), 'domain');
+            $added = array_diff($domains, $existing);
+            if (!$added) {
+                throw new InvalidArgumentException('Those domains are already attached to this case.');
+            }
+            foreach ($added as $domain) {
+                $id = $this->insertDomain($caseId, $domain);
+                $this->event($caseId, 'domain_added', 'Added to the case.', $actor, $id);
+            }
+        });
+    }
+
+    public function setDisposition(int $caseId, int $domainId, int $actor, string $status): void
+    {
+        $this->write($caseId, function () use ($caseId, $domainId, $actor, $status) {
+            $domain = $this->requireDomain($caseId, $domainId);
+            if ($domain['disposition'] !== $status) {
+                $this->query('UPDATE case_domains SET disposition = ? WHERE id = ?', [$status, $domainId]);
+                $this->event($caseId, 'domain_status', 'Changed from ' . Catalog::DISPOSITIONS[$domain['disposition']]
+                    . ' to ' . Catalog::DISPOSITIONS[$status] . '.', $actor, $domainId);
+            }
+        });
+    }
+
+    public function snapshot(int $caseId, int $domainId, ?int $actor, array $values): void
+    {
+        $this->write($caseId, function () use ($caseId, $domainId, $actor, $values) {
+            $this->requireDomain($caseId, $domainId);
+            $fields = array_intersect_key($values, array_flip([
+                'captured_at', 'registrar', 'contact_email', 'hosting_provider', 'dns_records', 'ip_details',
+                'domain_statuses', 'registration_dates', 'registration_source',
+            ]));
+            $this->insert('domain_snapshots', ['case_domain_id' => $domainId, 'captured_by' => $actor] + $fields);
+            $this->event($caseId, 'snapshot', 'Saved DNS, registration or infrastructure evidence.', $actor, $domainId,
+                $values['captured_at']);
+        });
+    }
+
+    public function detection(int $caseId, int $domainId, ?int $actor, array $values): void
+    {
+        $this->write($caseId, function () use ($caseId, $domainId, $actor, $values) {
+            $this->requireDomain($caseId, $domainId);
+            $fields = array_intersect_key($values, array_flip([
+                'run_id', 'source_name', 'source_reference', 'first_seen_at', 'last_seen_at', 'cleared_at', 'note',
+            ]));
+            $this->insert('domain_detections', ['case_domain_id' => $domainId] + $fields);
+            $this->event($caseId, 'detection', $values['source_name'], $actor, $domainId, $values['first_seen_at']);
+        });
+    }
+
+    public function updateDetection(int $caseId, int $domainId, int $detectionId, ?int $actor, int $lastSeen, ?int $cleared): void
+    {
+        $this->write($caseId, function () use ($caseId, $domainId, $detectionId, $actor, $lastSeen, $cleared) {
+            $this->requireDomain($caseId, $domainId);
+            $existing = $this->row('SELECT * FROM domain_detections WHERE id = ? AND case_domain_id = ?', [$detectionId, $domainId]);
+            if (!$existing || $lastSeen < (int) $existing['last_seen_at'] || ($cleared !== null && $cleared < $lastSeen)) {
+                throw new InvalidArgumentException('Last seen cannot precede the prior sighting. Delisting cannot precede last seen.');
+            }
+            if ((int) $existing['last_seen_at'] === $lastSeen && (int) $existing['cleared_at'] === (int) $cleared) {
+                return;
+            }
+            $this->query('UPDATE domain_detections SET last_seen_at = ?, cleared_at = ? WHERE id = ?',
+                [$lastSeen, $cleared, $detectionId]);
+            $this->event($caseId, 'detection_updated', $existing['source_name'] . ($cleared !== null ? ' · delisting recorded' : ' · sighting updated'),
+                $actor, $domainId, $cleared ?? $lastSeen);
+        });
+    }
+
+    public function recordAction(int $caseId, int $actor, array $action): void
+    {
+        $this->write($caseId, function () use ($caseId, $actor, $action) {
+            if ($action['domain_id']) {
+                $this->requireDomain($caseId, $action['domain_id']);
+            }
+            $this->event($caseId, 'action', $action['detail'], $actor, $action['domain_id'],
+                $action['occurred_at'], $action['action_type'], $action['outcome']);
+        });
+    }
+
+    public function addMessage(int $caseId, int $actor, string $body, ?int $shareId): void
+    {
+        $this->write($caseId, function () use ($caseId, $actor, $body, $shareId) {
+            $share = $shareId ? $this->row('SELECT * FROM case_shares WHERE id = ? AND case_id = ?', [$shareId, $caseId]) : null;
+            if ($shareId && (!$share || $share['revoked_at'] || $share['expires_at'] <= time())) {
+                throw new InvalidArgumentException('Choose an active share link or post an internal note.');
+            }
+            $this->insert('case_messages', [
+                'case_id' => $caseId, 'author_id' => $actor, 'share_id' => $shareId, 'body' => $body, 'created_at' => time(),
+            ]);
+            $this->event($caseId, $shareId ? 'shared_reply' : 'note', $share['label'] ?? 'Internal conversation', $actor);
+        });
+    }
+
+    public function createShare(int $caseId, int $actor, string $label, int $days): string
+    {
+        return $this->write($caseId, function () use ($caseId, $actor, $label, $days) {
+            $token = bin2hex(random_bytes(32));
+            $now = time();
+            $this->insert('case_shares', [
+                'case_id' => $caseId, 'label' => $label, 'token_hash' => hash('sha256', $token),
+                'created_by' => $actor, 'created_at' => $now, 'expires_at' => $now + $days * 86400,
+            ]);
+            $this->event($caseId, 'share_created', $label, $actor);
+            return $token;
+        });
+    }
+
+    public function revokeShare(int $caseId, int $actor, int $shareId): void
+    {
+        $this->write($caseId, function () use ($caseId, $actor, $shareId) {
+            $share = $this->row('SELECT label FROM case_shares WHERE id = ? AND case_id = ? AND revoked_at IS NULL', [$shareId, $caseId]);
+            if (!$share) {
+                throw new InvalidArgumentException('This share link is already revoked or does not exist.');
+            }
+            $this->query('UPDATE case_shares SET revoked_at = ? WHERE id = ?', [time(), $shareId]);
+            $this->event($caseId, 'share_revoked', $share['label'], $actor);
+        });
+    }
+
+    public function sharedCase(string $token): ?array
+    {
+        return $this->row('SELECT s.id AS share_id, s.case_id, s.expires_at, c.reference, c.category, c.status, c.shared_summary
+            FROM case_shares s JOIN abuse_cases c ON c.id = s.case_id
+            WHERE s.token_hash = ? AND s.revoked_at IS NULL AND s.expires_at > ?', [hash('sha256', $token), time()]);
+    }
+
+    public function guestReply(int $caseId, string $token, string $name, string $body): void
+    {
+        $this->write($caseId, function (array $current) use ($caseId, $token, $name, $body) {
+            $share = $this->sharedCase($token);
+            if (!$share || (int) $share['case_id'] !== $caseId || $current['status'] === 'closed') {
+                throw new InvalidArgumentException('This conversation is closed or the link has expired.');
+            }
+            $now = time();
+            $updated = $this->query('UPDATE case_shares SET last_reply_at = ?
+                WHERE id = ? AND (last_reply_at IS NULL OR last_reply_at <= ?)',
+                [$now, $share['share_id'], $now - 15]);
+            if (!$updated->rowCount()) {
+                throw new InvalidArgumentException('Please wait 15 seconds between replies.');
+            }
+            $this->insert('case_messages', [
+                'case_id' => $caseId, 'share_id' => $share['share_id'], 'guest_name' => $name, 'body' => $body, 'created_at' => $now,
+            ]);
+            $this->event($caseId, 'external_reply', 'Received a reply from ' . $name . '.', null);
+        });
+    }
+
+    private function write(int $id, callable $callback): mixed
+    {
+        return $this->transaction(function () use ($id, $callback) {
+            // Serialize related writes so status, share validity and timeline updates agree.
+            $this->query('UPDATE abuse_cases SET updated_at = updated_at WHERE id = ?', [$id]);
+            $case = $this->row('SELECT * FROM abuse_cases WHERE id = ?', [$id]);
+            if (!$case) {
+                throw new InvalidArgumentException('Case not found.');
+            }
+            $result = $callback($case);
+            $this->query('UPDATE abuse_cases SET updated_at = ?, edit_version = edit_version + 1 WHERE id = ?', [time(), $id]);
+            return $result;
+        });
+    }
+
+    private function event(int $caseId, string $type, string $detail, ?int $actor, ?int $domainId = null,
+        ?int $occurredAt = null, ?string $action = null, ?string $outcome = null): void
+    {
+        $this->insert('case_events', [
+            'case_id' => $caseId, 'event_type' => $type, 'detail' => $detail, 'actor_id' => $actor, 'domain_id' => $domainId,
+            'action_type' => $action, 'outcome' => $outcome, 'occurred_at' => $occurredAt ?? time(), 'recorded_at' => time(),
+        ]);
+    }
+
+    private function insertDomain(int $caseId, string $domain): int
+    {
+        return $this->insert('case_domains', [
+            'case_id' => $caseId, 'domain' => $domain, 'tld' => substr($domain, strrpos($domain, '.') + 1),
+        ]);
+    }
+
+    private function requireDomain(int $caseId, int $domainId): array
+    {
+        return $this->row('SELECT * FROM case_domains WHERE case_id = ? AND id = ?', [$caseId, $domainId])
+            ?? throw new InvalidArgumentException('Choose a domain attached to this case.');
+    }
+
+    private function validateAssignee(?int $id): void
+    {
+        if ($id) {
+            $account = (new Accounts($this->pdo))->account($id);
+            if (!$account || !Accounts::active($account)) {
+                throw new InvalidArgumentException('Choose an approved, active user for the assignment.');
+            }
+        }
+    }
+}

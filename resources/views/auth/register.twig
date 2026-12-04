@@ -1,0 +1,16 @@
+{% extends 'layouts/auth.twig' %}
+{% set pageTitle = 'Register' %}
+{% block content %}
+<form class="card card-md auth-card" method="post" action="{{ route('register') }}">
+  {{ csrf.field|raw }}
+  <div class="card-body">
+    <h1 class="h2 mb-2">Register for Credena</h1>
+    <p class="text-secondary mb-4">Verify your email, then ask your workspace administrator to approve access.</p>
+    <div class="mb-3"><label class="form-label required" for="username">Username</label><input class="form-control" id="username" name="username" value="{{ old.username }}" autocomplete="nickname" maxlength="50" required></div>
+    <div class="mb-3"><label class="form-label required" for="email">Email address</label><input class="form-control" type="email" id="email" name="email" value="{{ old.email }}" autocomplete="username" maxlength="249" required></div>
+    <div class="mb-3"><label class="form-label required" for="password">Password</label><input class="form-control" type="password" id="password" name="password" autocomplete="new-password" minlength="12" maxlength="255" required><div class="form-hint">Use a strong password with at least 12 characters.</div></div>
+    <button class="btn btn-primary w-100">Register</button>
+  </div>
+</form>
+<div class="text-center mt-4"><a href="{{ route('login') }}">Back to sign in</a></div>
+{% endblock %}

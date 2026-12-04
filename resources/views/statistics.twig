@@ -1,0 +1,76 @@
+{% extends 'layouts/app.twig' %}
+{% set nav = 'statistics' %}
+{% set pageTitle = 'Statistics' %}
+{% import 'partials/icons.twig' as i %}
+{% block content %}
+<div class="page-heading">
+  <div><h1>Statistics</h1><p>Report on threats, actions taken and monitoring coverage for a UTC date range.</p></div>
+  <a class="btn btn-primary" href="{{ route('statistics.export',{},{from:start,to:end,tld:tld}) }}">{{ i.icon('download') }} Export CSV</a>
+</div>
+<form class="card mb-4" action="{{ route('statistics') }}" method="get">
+  <div class="card-body"><div class="row g-3 align-items-end">
+    <div class="col-sm-4 col-lg-3"><label class="form-label" for="from">From (UTC)</label><input class="form-control" type="date" id="from" name="from" value="{{ start }}" required></div>
+    <div class="col-sm-4 col-lg-3"><label class="form-label" for="to">Through (UTC)</label><input class="form-control" type="date" id="to" name="to" value="{{ end }}" required></div>
+    <div class="col-sm-4 col-lg-3"><label class="form-label" for="tld">TLD</label><input class="form-control" id="tld" name="tld" value="{{ tld }}" maxlength="63" placeholder="All TLDs"></div>
+    <div class="col-sm-4 col-lg-3 btn-list"><button class="btn btn-primary">Apply</button><a class="btn btn-ghost-secondary" href="{{ route('statistics') }}">Reset</a></div>
+  </div></div>
+</form>
+<div class="row row-cards mb-4">
+{% for metric in [
+  {label:'Cases discovered',value:cases,icon:'cases',color:'teal',hint:'Manual and monitoring intake'},
+  {label:'Unique domains',value:domains,icon:'globe',color:'blue',hint:'Domains attached to cases'},
+  {label:'Actions recorded',value:actionCount,icon:'shield',color:'orange',hint:'By action date'},
+  {label:'Domain checks',value:coverage.reviewed,icon:'signal',color:'teal',hint:coverage.runs ? (coverage.runs ~ ' runs · ' ~ coverage.failed ~ ' failed checks') : 'No monitoring runs in this range'}
+] %}
+<div class="col-6 col-lg-3"><div class="card h-100 metric-card"><div class="card-body">
+  <div class="d-flex justify-content-between gap-2"><span class="text-secondary fw-medium">{{ metric.label }}</span><span class="metric-icon bg-{{ metric.color }}-lt">{{ i.icon(metric.icon) }}</span></div>
+  <div class="metric-value">{{ metric.value is not null ? metric.value|number_format : '—' }}</div><div class="small text-secondary">{{ metric.hint }}</div>
+</div></div></div>
+{% endfor %}
+</div>
+<div class="row row-cards">
+  <div class="col-lg-8">
+    <section class="card h-100">
+      <div class="card-header section-heading"><div><h2 class="card-title">Cases over time</h2><div class="small text-secondary mt-1">Daily case discoveries · UTC</div></div></div>
+      {% if cases %}
+      {% set peak = max(1,max(trend|map(day => day.total))) %}
+      <div class="card-body">
+        <div class="chart-wrap"><div class="chart-axis" aria-hidden="true"><span>{{ peak }}</span><span>0</span></div><div class="report-chart" aria-hidden="true">
+          {% for day in trend %}<div class="chart-bar-column" title="{{ day.date }} · {{ day.total }} cases"><span style="--bar:{{ (100 * day.total / peak)|round(2) }}%"></span></div>{% endfor %}
+        </div></div>
+        <div class="d-flex justify-content-between small text-secondary mt-2"><span>{{ start }}</span><span>{{ end }}</span></div>
+        <details class="mt-3"><summary class="text-primary">View daily counts</summary><div class="table-responsive mt-2 report-days"><table class="table table-sm"><thead><tr><th>UTC date</th><th class="text-end">Cases</th></tr></thead><tbody>{% for day in trend %}<tr><td>{{ day.date }}</td><td class="text-end">{{ day.total }}</td></tr>{% endfor %}</tbody></table></div></details>
+      </div>
+      {% else %}<div class="empty-state"><div class="empty-icon bg-teal-lt">{{ i.icon('statistics') }}</div><p class="mb-0">No cases were discovered in this date range.</p></div>{% endif %}
+    </section>
+  </div>
+  <div class="col-lg-4">
+    <section class="card h-100">
+    <div class="card-header section-heading"><h2 class="card-title">Threat categories</h2></div>
+    <div class="card-body">
+      {% for item in categories %}
+      <div class="mix-row"><div class="d-flex justify-content-between gap-2 mb-2"><span>{{ catalog.categories[item.label] }}</span><strong>{{ item.total }}</strong></div><progress class="meter" value="{{ item.total }}" max="{{ cases }}" aria-label="{{ catalog.categories[item.label] }}"></progress></div>
+      {% else %}<div class="empty-state compact"><p class="mb-0">No threats in this period.</p></div>{% endfor %}
+    </div>
+    </section>
+  </div>
+  <div class="col-lg-8">
+    <section class="card h-100">
+      <div class="card-header section-heading"><h2 class="card-title">Actions taken</h2></div>
+      {% if actions %}<div class="table-responsive"><table class="table table-vcenter card-table"><thead><tr><th>Action</th><th>Outcome</th><th class="text-end">Count</th></tr></thead><tbody>
+        {% for action in actions %}<tr><td>{{ catalog.actions[action.label]|default(action.label) }}</td><td>{{ catalog.outcomes[action.outcome] }}</td><td class="text-end fw-semibold">{{ action.total }}</td></tr>{% endfor %}
+      </tbody></table></div>{% else %}<div class="empty-state compact"><p class="mb-0">No actions recorded in this period.</p></div>{% endif %}
+    </section>
+  </div>
+  <div class="col-lg-4">
+    <section class="card mb-3">
+      <div class="card-header section-heading"><h2 class="card-title">Current case status</h2></div>
+      <div class="card-body"><dl class="pair-list mb-0">{% for status in statuses %}<dt>{{ catalog.statuses[status.label] }}</dt><dd class="fw-semibold text-end">{{ status.total }}</dd>{% else %}<dd class="text-secondary">No cases in this period.</dd>{% endfor %}</dl></div>
+    </section>
+    <section class="card">
+      <div class="card-header section-heading"><h2 class="card-title">Case intake</h2></div>
+      <div class="card-body"><dl class="pair-list mb-0">{% for origin in origins %}<dt>{{ catalog.sources[origin.label] }}</dt><dd class="fw-semibold text-end">{{ origin.total }}</dd>{% else %}<dd class="text-secondary">No intake in this period.</dd>{% endfor %}</dl></div>
+    </section>
+  </div>
+</div>
+{% endblock %}

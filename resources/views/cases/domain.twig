@@ -1,0 +1,120 @@
+{% extends 'layouts/app.twig' %}
+{% set nav = 'cases' %}
+{% set pageTitle = domain.domain %}
+{% import 'partials/icons.twig' as i %}
+{% import 'partials/form.twig' as f %}
+{% import 'partials/badges.twig' as b %}
+{% set args = {reference:case.reference,domain:domain.id} %}
+{% set snapshotFields = {
+  dns_records:{label:'DNS records',example:'[{"type":"A","name":"example.test","value":"192.0.2.10","ttl":3600}]'},
+  ip_details:{label:'IP and network details',example:'[{"address":"192.0.2.10","asn":64500,"country":"US"}]'},
+  domain_statuses:{label:'Domain statuses',example:'["clientHold","serverTransferProhibited"]'},
+  registration_dates:{label:'WHOIS / RDAP dates',example:'[{"eventAction":"registration","eventDate":"2026-01-01T00:00:00Z"}]'}
+} %}
+{% block content %}
+<a class="back-link" href="{{ route('case',{reference:case.reference}) }}">{{ i.icon('back','icon icon-sm') }} {{ case.reference }}</a>
+<div class="page-heading"><div><div class="mb-2">{{ b.disposition(domain.disposition,catalog) }}</div><h1 class="case-title">{{ domain.domain }}</h1><p>Domain evidence and reputation history</p></div>
+  <div class="btn-list"><a class="btn btn-outline-primary" href="#new-sighting">Record sighting</a><a class="btn btn-primary" href="#new-snapshot">{{ i.icon('plus') }} Save snapshot</a></div>
+</div>
+<div class="row row-cards">
+  <div class="col-xl-8">
+    <section class="card mb-3">
+      <div class="card-header section-heading"><h2 class="card-title">Source sightings</h2><span class="badge bg-blue-lt ms-auto">{{ detections|length }}</span></div>
+      {% for detection in detections %}
+      <div class="card-body border-bottom">
+        <div class="d-flex justify-content-between align-items-center gap-2 mb-2"><div class="d-flex align-items-center gap-2"><span class="metric-icon bg-blue-lt">{{ i.icon('signal') }}</span><h3 class="h4 m-0">{{ detection.source_name }}</h3></div>
+          <span class="badge bg-{{ detection.cleared_at ? 'teal' : 'yellow' }}-lt">{{ detection.cleared_at ? 'Delisted' : 'Delisting unconfirmed' }}</span></div>
+        <dl class="pair-list mb-0">
+          <dt>First seen</dt><dd>{{ detection.first_seen_at|date('M j, Y H:i','UTC') }} UTC</dd>
+          <dt>Last seen</dt><dd>{{ detection.last_seen_at|date('M j, Y H:i','UTC') }} UTC</dd>
+          {% if detection.cleared_at %}<dt>Delisted</dt><dd>{{ detection.cleared_at|date('M j, Y H:i','UTC') }} UTC</dd>{% endif %}
+          <dt>{{ detection.cleared_at ? 'Time until delisting' : 'Observed span' }}</dt><dd>{{ duration((detection.cleared_at ?: detection.last_seen_at) - detection.first_seen_at) }}</dd>
+          {% if detection.source_reference %}<dt>Source reference</dt><dd class="mono">{{ detection.source_reference }}</dd>{% endif %}
+          {% if detection.run_key %}<dt>Monitoring run</dt><dd class="mono">{{ detection.run_key }}</dd>{% endif %}
+        </dl>
+        {% if detection.note %}<div class="text-flow mt-3">{{ detection.note }}</div>{% endif %}
+        <details class="mt-3" {{ operation == 'sighting-update' and values.detection_id == detection.id ? 'open' }}>
+          <summary class="text-primary fw-medium">Update last seen or delisting</summary>
+          <form method="post" action="{{ route('domain.change',args|merge({operation:'sighting-update'})) }}" class="row g-2 mt-2">
+            {{ csrf.field|raw }}<input type="hidden" name="detection_id" value="{{ detection.id }}">
+            <div class="col-sm-6"><label class="form-label" for="last-{{ detection.id }}">Last seen (UTC)</label><input type="datetime-local" step="1" class="form-control" id="last-{{ detection.id }}" name="last_seen_at" value="{{ detection.last_seen_at|date('Y-m-d\\TH:i:s','UTC') }}" required></div>
+            <div class="col-sm-6"><label class="form-label" for="clear-{{ detection.id }}">Delisted (UTC)</label><input type="datetime-local" step="1" class="form-control" id="clear-{{ detection.id }}" name="cleared_at" value="{{ detection.cleared_at ? detection.cleared_at|date('Y-m-d\\TH:i:s','UTC') }}"></div>
+            <div class="col-12 text-end"><button class="btn btn-sm btn-outline-primary">Update sighting</button></div>
+          </form>
+        </details>
+      </div>
+      {% else %}
+      <div class="empty-state compact"><div class="empty-icon bg-blue-lt">{{ i.icon('signal') }}</div><p class="mb-0">No reputation sources have been recorded for this domain.</p></div>
+      {% endfor %}
+    </section>
+
+    <section class="card">
+      <div class="card-header section-heading"><h2 class="card-title">Evidence snapshots</h2><span class="badge bg-teal-lt ms-auto">{{ snapshots|length }}</span></div>
+      <div class="list-group list-group-flush">
+        {% for snapshot in snapshots %}
+        <details class="list-group-item evidence-record" {{ loop.first ? 'open' }}>
+          <summary><strong>{{ snapshot.captured_at|date('M j, Y H:i','UTC') }} UTC</strong>
+            {% if snapshot.registration_source %}<span class="badge bg-teal-lt ms-2">{{ catalog.registrationSources[snapshot.registration_source] }}</span>{% endif %}
+            <span class="text-secondary small ms-2">{{ snapshot.username|default('Monitoring') }}</span>
+          </summary>
+          <div class="mt-3">
+            <dl class="pair-list mb-3">
+              {% if snapshot.registrar %}<dt>Registrar</dt><dd>{{ snapshot.registrar }}</dd>{% endif %}
+              {% if snapshot.contact_email %}<dt>Contact email</dt><dd>{{ snapshot.contact_email }}</dd>{% endif %}
+              {% if snapshot.hosting_provider %}<dt>Hosting provider</dt><dd>{{ snapshot.hosting_provider }}</dd>{% endif %}
+            </dl>
+            {% for key,field in snapshotFields %}{% if snapshot[key] %}<div class="mt-3"><h4 class="h5">{{ field.label }}</h4><pre class="evidence-json">{{ snapshot[key]|pretty_json }}</pre></div>{% endif %}{% endfor %}
+          </div>
+        </details>
+        {% else %}
+        <div class="empty-state compact"><div class="empty-icon bg-teal-lt">{{ i.icon('cases') }}</div><p class="mb-0">No DNS or registration snapshots have been saved.</p></div>
+        {% endfor %}
+      </div>
+    </section>
+  </div>
+  <div class="col-xl-4">
+    <form class="card mb-3" method="post" action="{{ route('domain.change',args|merge({operation:'assessment'})) }}">
+      {{ csrf.field|raw }}
+      <div class="card-header section-heading"><h2 class="card-title">Domain assessment</h2></div>
+      <div class="card-body">{{ f.select('disposition','Assessment',catalog.dispositions,domain.disposition) }}</div>
+      <div class="card-footer text-end"><button class="btn btn-outline-primary">Save assessment</button></div>
+    </form>
+    <div class="card mb-3">
+      <div class="card-body"><strong>Case timeline</strong><p class="mt-2 text-secondary">Assessment changes and evidence appear alongside actions on the case timeline.</p><a href="{{ route('case',{reference:case.reference},{tab:'timeline'}) }}">Open threat timeline {{ i.icon('arrow','icon icon-sm') }}</a></div>
+    </div>
+  </div>
+  <div class="col-xl-5">
+    <form id="new-sighting" class="card" method="post" action="{{ route('domain.change',args|merge({operation:'sighting'})) }}">
+      {{ csrf.field|raw }}
+      <div class="card-header section-heading"><h2 class="card-title">Record source sighting</h2></div>
+      <div class="card-body d-grid gap-3">
+        <div><label class="form-label required" for="source_name">Abuse database or feed</label><input class="form-control" id="source_name" name="source_name" maxlength="190" value="{{ operation == 'sighting' ? values.source_name }}" required></div>
+        <div><label class="form-label" for="source_reference">Reference or ticket ID</label><input class="form-control" id="source_reference" name="source_reference" maxlength="255" value="{{ operation == 'sighting' ? values.source_reference }}"></div>
+        <div><label class="form-label" for="first_seen_at">First seen (UTC)</label><input class="form-control" type="datetime-local" id="first_seen_at" name="first_seen_at" value="{{ operation == 'sighting' ? values.first_seen_at }}"></div>
+        <div><label class="form-label" for="last_seen_at">Last seen (UTC)</label><input class="form-control" type="datetime-local" id="last_seen_at" name="last_seen_at" value="{{ operation == 'sighting' ? values.last_seen_at }}"></div>
+        <div><label class="form-label" for="cleared_at">Delisted (UTC)</label><input class="form-control" type="datetime-local" id="cleared_at" name="cleared_at" value="{{ operation == 'sighting' ? values.cleared_at }}"></div>
+        <div><label class="form-label" for="sighting_note">Sighting note</label><textarea class="form-control" id="sighting_note" name="note" rows="3" maxlength="5000">{{ operation == 'sighting' ? values.note }}</textarea></div>
+      </div>
+      <div class="card-footer text-end"><button class="btn btn-primary">Save sighting</button></div>
+    </form>
+  </div>
+  <div class="col-xl-7">
+    <form id="new-snapshot" class="card" method="post" action="{{ route('domain.change',args|merge({operation:'snapshot'})) }}">
+      {{ csrf.field|raw }}
+      <div class="card-header section-heading"><div><h2 class="card-title">Save evidence snapshot</h2><div class="small text-secondary mt-1">Record what the DNS or registration data showed at capture time.</div></div></div>
+      <div class="card-body row g-3">
+      {% set sv = operation == 'snapshot' ? values : [] %}
+        <div class="col-sm-6"><label class="form-label" for="captured_at">Captured at (UTC)</label><input class="form-control" type="datetime-local" id="captured_at" name="captured_at" value="{{ sv.captured_at }}"></div>
+        <div class="col-sm-6">{{ f.select('registration_source','Registration source',catalog.registrationSources,sv.registration_source,'Select if known') }}</div>
+        <div class="col-sm-6"><label class="form-label" for="registrar">Registrar</label><input class="form-control" id="registrar" name="registrar" maxlength="255" value="{{ sv.registrar }}"></div>
+        <div class="col-sm-6"><label class="form-label" for="contact_email">Contact email</label><input class="form-control" type="email" id="contact_email" name="contact_email" maxlength="249" value="{{ sv.contact_email }}"></div>
+        <div class="col-12"><label class="form-label" for="hosting_provider">Hosting provider</label><input class="form-control" id="hosting_provider" name="hosting_provider" maxlength="255" value="{{ sv.hosting_provider }}"></div>
+        {% for key,field in snapshotFields %}
+        <div class="col-12"><label class="form-label" for="{{ key }}">{{ field.label }} <span class="text-secondary fw-normal">(JSON array)</span></label><textarea class="form-control mono" id="{{ key }}" name="{{ key }}" rows="2" maxlength="60000" placeholder="{{ field.example }}">{{ sv[key] }}</textarea></div>
+        {% endfor %}
+      </div>
+      <div class="card-footer text-end"><button class="btn btn-primary">Save snapshot</button></div>
+    </form>
+  </div>
+</div>
+{% endblock %}

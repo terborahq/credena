@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en"{% if auth.active %} data-bs-theme="{{ screen_mode }}"{% endif %}>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>{% block title %}Credena{% endblock %}</title>
+  <link rel="icon" href="{{ logoPath }}" type="image/svg+xml">
+  <link href="/assets/tabler.min.css" rel="stylesheet">
+  <link href="/assets/credena.css" rel="stylesheet">
+  <script src="/assets/tabler.min.js" defer></script>
+  <script src="/assets/credena.js" defer></script>
+  {% block head %}{% endblock %}
+</head>
+<body class="{% block body_class %}{% endblock %}">
+  {% block body %}{% endblock %}
+</body>
+</html>

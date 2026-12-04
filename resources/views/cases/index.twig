@@ -1,0 +1,47 @@
+{% extends 'layouts/app.twig' %}
+{% set nav = 'cases' %}
+{% set pageTitle = 'Cases' %}
+{% import 'partials/icons.twig' as i %}
+{% import 'partials/form.twig' as f %}
+{% block content %}
+<div class="page-heading">
+  <div><h1>Cases</h1><p>Review potential abuse, assign an owner and record the response.</p></div>
+  <a href="{{ route('case.new') }}" class="btn btn-primary">{{ i.icon('plus') }} New case</a>
+</div>
+<div class="card">
+  <form class="card-body filters-grid" method="get" action="{{ route('cases') }}">
+    <div class="filter-search">
+      <label for="q" class="form-label">Search cases</label>
+      <div class="input-icon"><span class="input-icon-addon">{{ i.icon('search') }}</span><input id="q" name="q" class="form-control" value="{{ filters.q }}" maxlength="253" placeholder="Domain or case reference"></div>
+    </div>
+    {% for key,choices in options %}
+      {{ f.select(key,{status:'Status',category:'Category',priority:'Priority',source:'Source',assignee:'Assignee'}[key],choices,filters[key],'Any') }}
+    {% endfor %}
+    <div class="d-flex gap-2 align-self-end">
+      <button class="btn btn-primary">Filter</button>
+      <a class="btn btn-ghost-secondary" href="{{ route('cases') }}">Reset</a>
+    </div>
+  </form>
+  <div class="card-header section-heading bg-body-tertiary"><h2 class="card-title">Case queue</h2><span class="text-secondary ms-auto">{{ total }} {{ total == 1 ? 'case' : 'cases' }}</span></div>
+  {% if rows %}
+    {% include 'cases/table.twig' %}
+  {% else %}
+    <div class="empty-state">
+      <div class="empty-icon bg-teal-lt">{{ i.icon('cases') }}</div>
+      {% if filters|filter(value => value != '') %}
+        <h3>No matching cases</h3><p>Try a different domain or change the filters.</p><a class="btn btn-outline-primary" href="{{ route('cases') }}">Clear filters</a>
+      {% else %}
+        <h3>No cases yet</h3><p>Open a case for one or more reported domains.</p><a class="btn btn-outline-primary" href="{{ route('case.new') }}">Create a case</a>
+      {% endif %}
+    </div>
+  {% endif %}
+  {% if pages > 1 %}
+    <div class="card-footer d-flex align-items-center justify-content-between gap-2">
+      <span class="text-secondary">Page {{ page }} of {{ pages }}</span><div class="btn-list">
+        {% if page > 1 %}<a class="btn" href="{{ route('cases',{},filters|merge({page:page-1})) }}">Previous</a>{% endif %}
+        {% if page < pages %}<a class="btn" href="{{ route('cases',{},filters|merge({page:page+1})) }}">Next</a>{% endif %}
+      </div>
+    </div>
+  {% endif %}
+</div>
+{% endblock %}

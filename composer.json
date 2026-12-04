@@ -1,0 +1,41 @@
+{
+    "name": "terborahq/credena",
+    "description": "DNS abuse case management and reporting for registries and registrars",
+    "type": "project",
+    "license": "MIT",
+    "require": {
+        "php": "^8.3",
+        "ext-intl": "*",
+        "ext-mbstring": "*",
+        "ext-openssl": "*",
+        "ext-pdo": "*",
+        "ext-xmlwriter": "*",
+        "argora/tabler-assets": "^1.4",
+        "bacon/bacon-qr-code": "^3.0.1",
+        "bjeavons/zxcvbn-php": "^1.4.2",
+        "lbuchs/webauthn": "^2.2",
+        "nyholm/psr7": "^1.8.2",
+        "nyholm/psr7-server": "^1.1",
+        "php-di/php-di": "^7.0.11",
+        "phpmailer/phpmailer": "^6.9.1",
+        "pinga/auth": "^1.0",
+        "robthree/twofactorauth": "^3.0.2",
+        "slim/csrf": "^1.5",
+        "slim/flash": "^0.4",
+        "slim/slim": "^4.15.3",
+        "slim/twig-view": "^3.4.1",
+        "vlucas/phpdotenv": "^5.6.2"
+    },
+    "autoload": {
+        "psr-4": {"App\\": "app/"}
+    },
+    "config": {
+        "sort-packages": true,
+        "platform": {"php": "8.3.0"}
+    },
+    "scripts": {
+        "post-install-cmd": ["@assets"],
+        "post-update-cmd": ["@assets"],
+        "assets": ["cp vendor/argora/tabler-assets/public/css/tabler.min.css public/assets/", "cp vendor/argora/tabler-assets/public/js/tabler.min.js public/assets/"]
+    }
+}

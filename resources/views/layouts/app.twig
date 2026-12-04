@@ -1,0 +1,52 @@
+{% extends 'layouts/base.twig' %}
+{% import 'partials/icons.twig' as i %}
+{% block title %}{{ pageTitle|default('Dashboard') }} · Credena{% endblock %}
+{% block body %}
+<div class="page">
+  <header class="navbar navbar-expand-md panel-top">
+    <div class="container-xl">
+      <a class="navbar-brand brand" href="{{ route('home') }}"><img src="{{ logoPath }}" alt="" width="36" height="36"> Credena</a>
+      <div class="navbar-nav flex-row align-items-center ms-auto gap-2 gap-sm-3">
+        <form method="post" action="{{ route('theme') }}">
+          {{ csrf.field|raw }}
+          <input type="hidden" name="next" value="{{ nav|default('home') }}">
+          <button type="submit" class="btn btn-icon btn-ghost-secondary" title="Switch color theme" aria-label="Switch color theme">{{ i.icon(screen_mode == 'dark' ? 'sun' : 'moon') }}</button>
+        </form>
+        <div class="nav-item dropdown">
+          <a href="#" class="nav-link d-flex lh-1 text-reset p-0" data-bs-toggle="dropdown" aria-label="Account menu" aria-expanded="false">
+            <span class="avatar avatar-sm bg-teal-lt text-teal">{{ auth.username|slice(0,2)|upper }}</span>
+            <span class="d-none d-sm-block ps-2"><strong>{{ auth.username }}</strong><span class="d-block mt-1 small text-secondary">{{ auth.admin ? 'Administrator' : 'Analyst' }}</span></span>
+          </a>
+          <div class="dropdown-menu dropdown-menu-end dropdown-menu-arrow">
+            <a class="dropdown-item" href="{{ route('profile') }}">{{ i.icon('profile','icon dropdown-item-icon') }} Profile</a>
+            <form method="post" action="{{ route('logout') }}">{{ csrf.field|raw }}<button class="dropdown-item">{{ i.icon('signout','icon dropdown-item-icon') }} Sign out</button></form>
+          </div>
+        </div>
+      </div>
+    </div>
+  </header>
+  <header class="navbar navbar-expand panel-nav">
+    <div class="container-xl">
+      <nav class="navbar-nav flex-row panel-nav-links" aria-label="Main menu">
+        {% for key,label in {home:'Dashboard',cases:'Cases',statistics:'Statistics'} %}
+          <a class="nav-link {{ nav == key ? 'active' }}" {% if nav == key %}aria-current="page"{% endif %} href="{{ route(key) }}">{{ i.icon(key == 'home' ? 'dashboard' : key) }}<span>{{ label }}</span></a>
+        {% endfor %}
+        {% if auth.admin %}<a class="nav-link {{ nav == 'users' ? 'active' }}" {% if nav == 'users' %}aria-current="page"{% endif %} href="{{ route('users') }}">{{ i.icon('users') }}<span>Users</span></a>{% endif %}
+      </nav>
+    </div>
+  </header>
+  <div class="page-wrapper">
+    <main class="page-body">
+      <div class="container-xl">
+        {% include 'partials/flash.twig' %}
+        {% block content %}{% endblock %}
+      </div>
+    </main>
+    <footer class="footer footer-transparent panel-footer">
+      <div class="container-xl d-flex flex-wrap align-items-center justify-content-between gap-2">
+        <span>Credena</span><span>DNS abuse operations <span class="mx-1">·</span> Times shown in UTC</span>
+      </div>
+    </footer>
+  </div>
+</div>
+{% endblock %}

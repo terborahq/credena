@@ -1,0 +1,25 @@
+{% extends 'layouts/auth.twig' %}
+{% set pageTitle = 'Sign in' %}
+{% import 'partials/icons.twig' as i %}
+{% block content %}
+<form class="card card-md auth-card" method="post" action="{{ route('login') }}">
+  {{ csrf.field|raw }}
+  <div class="card-body">
+    <h1 class="h2 mb-2">Sign in to Credena</h1>
+    <p class="text-secondary mb-4">Access your DNS abuse case workspace.</p>
+    <div class="mb-3"><label class="form-label required" for="email">Email address</label><input class="form-control" type="email" id="email" name="email" autocomplete="username" maxlength="249" required></div>
+    <div class="mb-3"><label class="form-label required" for="password">Password <span class="form-label-description"><a href="{{ route('forgot.password') }}">Forgot password?</a></span></label><input class="form-control" type="password" id="password" name="password" autocomplete="current-password" maxlength="255" required></div>
+    <details class="mb-3"><summary class="text-primary">Use an authenticator code</summary>
+      <label class="form-label mt-2" for="code">Six-digit code</label><input class="form-control" id="code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6"></details>
+    <label class="form-check"><input type="checkbox" class="form-check-input" name="remember" value="remember"><span class="form-check-label">Remember me on this device</span></label>
+    <button class="btn btn-primary w-100 mt-3">Sign in {{ i.icon('arrow') }}</button>
+    {% if isWebaEnabled %}<button class="btn btn-outline-primary w-100 mt-2" type="button" data-passkey-login>Sign in with passkey</button><p class="text-danger small mb-0 mt-2" data-passkey-status role="status"></p>{% endif %}
+  </div>
+</form>
+{% if canRegister or mailEnabled %}
+<div class="text-center mt-4 text-secondary">
+  {% if canRegister %}<div>New to Credena? <a href="{{ route('register') }}">Register</a></div>{% endif %}
+  {% if mailEnabled %}<a class="d-inline-block mt-2" href="{{ route('verify.email.resend') }}">Resend verification</a>{% endif %}
+</div>
+{% endif %}
+{% endblock %}

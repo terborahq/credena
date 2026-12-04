@@ -1,0 +1,63 @@
+{% extends 'layouts/app.twig' %}
+{% set nav = 'profile' %}
+{% set pageTitle = 'Profile' %}
+{% block content %}
+<div class="page-heading"><div><h1>Profile</h1><p>Manage your display name, password and sign-in methods.</p></div></div>
+<div class="row row-cards">
+  <div class="col-lg-6">
+    <form class="card mb-3" action="{{ route('profile') }}" method="post">
+      {{ csrf.field|raw }}
+      <div class="card-header section-heading"><h2 class="card-title">Account details</h2></div>
+      <div class="card-body d-grid gap-3">
+        <div><label class="form-label" for="username">Username</label><input class="form-control" name="username" id="username" maxlength="50" value="{{ account.username }}" required></div>
+        <div><label class="form-label" for="profile-email">Email</label><input class="form-control" id="profile-email" value="{{ account.email }}" readonly></div>
+      </div>
+      <div class="card-footer text-end"><button class="btn btn-primary">Save profile</button></div>
+    </form>
+    <form class="card" action="{{ route('change.password') }}" method="post">
+      {{ csrf.field|raw }}
+      <div class="card-header section-heading"><h2 class="card-title">Change password</h2></div>
+      <div class="card-body d-grid gap-3">
+        <div><label class="form-label required" for="old_password">Current password</label><input type="password" class="form-control" name="old_password" id="old_password" autocomplete="current-password" maxlength="255" required></div>
+        <div><label class="form-label required" for="new_password">New password</label><input type="password" class="form-control" name="new_password" id="new_password" autocomplete="new-password" minlength="12" maxlength="255" required></div>
+      </div>
+      <div class="card-footer text-end"><button class="btn btn-primary">Change password</button></div>
+    </form>
+  </div>
+  <div class="col-lg-6">
+    <section class="card mb-3">
+      <div class="card-header section-heading"><h2 class="card-title">Sign-in security</h2><span class="badge bg-teal-lt ms-auto">{{ {password:'Password', '2fa':'Authenticator', webauthn:'Passkey'}[account.auth_method] }}</span></div>
+      <div class="card-body">
+        {% if setup %}
+          <form method="post" action="{{ route('profile.totp') }}" class="d-grid gap-3">
+            {{ csrf.field|raw }}<p class="text-secondary mb-0">Scan this code or enter the key in your authenticator app. Then enter your password and the app’s current code.</p>
+            <div><img src="{{ setup.qr }}" width="160" height="160" alt="Authenticator setup QR code"><div class="mono mt-2">{{ setup.secret }}</div></div>
+            <div><label for="totp-password" class="form-label">Current password</label><input type="password" class="form-control" id="totp-password" name="current_password" autocomplete="current-password" maxlength="255" required></div>
+            <div><label for="totp-code" class="form-label">Authenticator code</label><input class="form-control" id="totp-code" name="code" maxlength="6" pattern="[0-9]{6}" inputmode="numeric" required></div>
+            <div><button class="btn btn-primary">Enable authenticator</button> <a class="btn btn-ghost-secondary" href="{{ route('profile') }}">Cancel</a></div>
+          </form>
+        {% elseif account.auth_method == 'password' %}
+          <p class="text-secondary">Require a time-based code from an authenticator app.</p>
+          <a class="btn btn-outline-primary" href="{{ route('profile',{},{totp:'setup'}) }}">Set up authenticator</a>
+        {% elseif account.auth_method == '2fa' %}
+          <p class="text-secondary mb-0">Sign-in requires your password and authenticator code. An administrator can reset your sign-in method if you lose access.</p>
+        {% endif %}
+        {% if passkeyEnabled and not setup and account.auth_method != '2fa' %}
+          <details class="{{ account.auth_method == 'password' ? 'mt-4' }}">
+            <summary class="text-primary fw-medium">{{ account.auth_method == 'webauthn' ? 'Add another passkey' : 'Switch to a passkey' }}</summary>
+            <label class="form-label mt-3" for="passkey-password">Current password</label><input class="form-control" type="password" id="passkey-password" maxlength="255" autocomplete="current-password">
+            <button class="btn btn-outline-primary mt-3" type="button" data-passkey-register>Register passkey</button><p class="text-danger small mb-0 mt-2" data-passkey-status role="status"></p>
+          </details>
+        {% endif %}
+      </div>
+      <form class="card-footer text-end" method="post" action="{{ route('profile.logout.everywhere') }}">{{ csrf.field|raw }}<button class="btn btn-outline-secondary">Sign out other sessions</button></form>
+    </section>
+    <section class="card">
+    <div class="card-header section-heading"><h2 class="card-title">Recent account activity</h2></div>
+    <div class="list-group list-group-flush">{% for event in audit %}<div class="list-group-item d-flex flex-wrap justify-content-between gap-2">
+      <span>{{ { 'user.login':'Signed in','user.logout':'Signed out','user.update.password':'Changed password','user.login.webauthn':'Signed in with passkey','user.create':'Created a user','user.manage':'Managed a user'}[event.user_event]|default(event.user_event) }}</span><span class="text-secondary small">{{ event.event_time|date('M j, Y H:i','UTC') }} UTC · {{ event.user_ip }}</span>
+    </div>{% else %}<div class="list-group-item text-secondary">No recent activity.</div>{% endfor %}</div>
+    </section>
+  </div>
+</div>
+{% endblock %}

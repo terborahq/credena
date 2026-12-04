@@ -1,0 +1,28 @@
+APP_ENV=production
+APP_URL=http://localhost:8080
+APP_DOMAIN=localhost
+# Set this to true only for a local development server using HTTP.
+ALLOW_INSECURE_LOCAL=false
+
+DB_DRIVER=sqlite
+DB_DATABASE=var/credena.sqlite
+# MySQL/MariaDB or PostgreSQL settings
+# DB_HOST=127.0.0.1
+# DB_PORT=3306
+# DB_USERNAME=credena
+# DB_PASSWORD=
+
+# Self-registered users verify their email, then await administrator approval.
+ALLOW_REGISTRATION=true
+MAIL_DRIVER=none
+MAIL_HOST=127.0.0.1
+MAIL_PORT=587
+MAIL_USERNAME=
+MAIL_PASSWORD=
+MAIL_ENCRYPTION=tls
+MAIL_FROM_ADDRESS=abuse@example.com
+MAIL_FROM_NAME=Credena
+
+WEB_AUTHN_ENABLED=false
+# Generate with php -r 'echo bin2hex(random_bytes(32)), PHP_EOL;'
+WEBAUTHN_DUMMY_SECRET=

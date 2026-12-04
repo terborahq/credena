@@ -1,0 +1,23 @@
+{% macro select(id, caption, options, value, placeholder = null) %}
+<div>
+  <label class="form-label" for="{{ id }}">{{ caption }}</label>
+  <select class="form-select" name="{{ id }}" id="{{ id }}"{% if placeholder is null %} required{% endif %}>
+    {% if placeholder is not null %}<option value="">{{ placeholder }}</option>{% endif %}
+    {% for key,label in options %}<option value="{{ key }}"{% if key is same as(value) or (value is not null and value != '' and value == key) %} selected{% endif %}>{{ label }}</option>{% endfor %}
+  </select>
+</div>
+{% endmacro %}
+{% macro assignee(users, selected, currentName = null) %}
+<div>
+  <label class="form-label" for="assigned_to">Assignee</label>
+  <select class="form-select" name="assigned_to" id="assigned_to">
+    <option value="">Unassigned</option>
+    {% set ids = [] %}
+    {% for user in users %}
+      <option value="{{ user.id }}"{{ selected == user.id ? ' selected' }}>{{ user.username }}</option>
+      {% set ids = ids|merge([user.id]) %}
+    {% endfor %}
+    {% if selected and selected not in ids %}<option value="{{ selected }}" selected>{{ currentName|default('User') }} (inactive)</option>{% endif %}
+  </select>
+</div>
+{% endmacro %}

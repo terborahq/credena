@@ -1,0 +1,23 @@
+{% import 'partials/icons.twig' as i %}
+{% if messages %}
+  <ol class="message-list">
+    {% for message in messages %}
+    <li class="d-flex gap-3">
+      <span class="avatar avatar-sm {{ message.guest_name ? 'bg-blue-lt' : 'bg-teal-lt' }}">{{ i.icon(message.guest_name ? 'profile' : 'shield','icon icon-sm') }}</span>
+      <div class="message-body">
+        <div class="d-flex flex-wrap align-items-center gap-2">
+          <strong>{{ message.guest_name ?: (publicView ? 'Credena team' : message.username) }}</strong>
+          {% if message.guest_name %}<span class="badge bg-blue-lt">Guest</span>{% endif %}
+          <time class="small text-secondary" datetime="{{ message.created_at|date('c','UTC') }}">{{ message.created_at|date('M j, Y H:i','UTC') }} UTC</time>
+        </div>
+        <div class="text-flow mt-1">{{ message.body }}</div>
+      </div>
+    </li>
+    {% endfor %}
+  </ol>
+{% else %}
+  <div class="empty-state compact">
+    <div class="empty-icon bg-teal-lt">{{ i.icon('chat') }}</div>
+    <p class="mb-0">No messages in this conversation yet.</p>
+  </div>
+{% endif %}

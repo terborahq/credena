@@ -1,0 +1,32 @@
+{% extends 'layouts/app.twig' %}
+{% set nav = 'cases' %}
+{% set pageTitle = 'New case' %}
+{% import 'partials/icons.twig' as i %}
+{% import 'partials/form.twig' as f %}
+{% block content %}
+<a class="back-link" href="{{ route('cases') }}">{{ i.icon('back','icon icon-sm') }} Cases</a>
+<div class="page-heading"><div><h1>New case</h1><p>Open a manual DNS abuse report.</p></div></div>
+<div class="row justify-content-center">
+  <div class="col-lg-9 col-xl-8">
+    <form class="card" action="{{ route('case.new') }}" method="post">
+      {{ csrf.field|raw }}
+      <div class="card-header section-heading"><h2 class="card-title">Report details</h2></div>
+      <div class="card-body">
+        <div class="row g-3">
+          <div class="col-12">
+            <label for="domains" class="form-label required">Domain names</label>
+            <textarea class="form-control mono" id="domains" name="domains" rows="4" maxlength="10000" required placeholder="example.test">{{ values.domains }}</textarea>
+            <div class="form-hint">Add names separated by lines, spaces or commas. Internationalized domains are supported.</div>
+          </div>
+          <div class="col-md-6">{{ f.select('category','Threat category',catalog.categories,values.category,'Choose a category') }}</div>
+          <div class="col-md-6">{{ f.select('priority','Priority',catalog.priorities,values.priority) }}</div>
+          <div class="col-md-6">{{ f.assignee(users,values.assigned_to) }}</div>
+          <div class="col-md-6"><label for="discovered_at" class="form-label">Discovered at (UTC)</label><input type="datetime-local" class="form-control" name="discovered_at" id="discovered_at" value="{{ values.discovered_at }}"><div class="form-hint">Defaults to the current time.</div></div>
+          <div class="col-12"><label for="note" class="form-label">Internal note</label><textarea class="form-control" id="note" name="note" rows="4" maxlength="5000" placeholder="Describe the report or include an evidence reference.">{{ values.note }}</textarea></div>
+        </div>
+      </div>
+      <div class="card-footer text-end"><a class="btn btn-ghost-secondary" href="{{ route('cases') }}">Cancel</a> <button class="btn btn-primary">{{ i.icon('plus') }} Create case</button></div>
+    </form>
+  </div>
+</div>
+{% endblock %}
