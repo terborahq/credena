@@ -1,0 +1,70 @@
+<?php
+
+use App\Monitoring\DnsResolver;
+use App\Monitoring\Feed;
+use App\Monitoring\FeedAccessDenied;
+use App\Monitoring\Sighting;
+
+return new class implements Feed {
+    private const THREATS = [
+        '127.0.1.4' => 'phishing',
+        '127.0.1.5' => 'malware',
+        '127.0.1.6' => 'botnet',
+        '127.0.1.104' => 'phishing',
+        '127.0.1.105' => 'malware',
+        '127.0.1.106' => 'botnet',
+    ];
+    private const REPUTATION_ONLY = ['127.0.1.2', '127.0.1.102', '127.0.1.103'];
+
+    private ?DnsResolver $dns = null;
+
+    public function name(): string
+    {
+        return 'Spamhaus Domain Blocklist (DBL)';
+    }
+
+    public function reference(): string
+    {
+        return 'https://www.spamhaus.org/blocklists/domain-blocklist/';
+    }
+
+    public function configuration(): string
+    {
+        return 'Requires a Spamhaus DQS key with DBL access and a private DNS resolver. Creates cases for phishing, malware and botnet listings.';
+    }
+
+    public function ready(): bool
+    {
+        return preg_match('/^[a-z0-9]{26}$/Di', envi('SPAMHAUS_DQS_KEY', '')) === 1
+            && filter_var(envi('SPAMHAUS_DBL_RESOLVER', ''), FILTER_VALIDATE_IP)
+            && filter_var(envi('SPAMHAUS_DBL_PORT', '53'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 65535]]);
+    }
+
+    public function check(string $domain): array
+    {
+        $query = $domain . '.' . strtolower(envi('SPAMHAUS_DQS_KEY')) . '.dbl.dq.spamhaus.net';
+        if (strlen($query) > 253) {
+            throw new RuntimeException('Domain is too long for a Spamhaus DBL lookup.');
+        }
+
+        $this->dns ??= new DnsResolver(envi('SPAMHAUS_DBL_RESOLVER'), (int) envi('SPAMHAUS_DBL_PORT', '53'));
+        $matches = [];
+        foreach ($this->dns->addresses($query) as $address) {
+            if (str_starts_with($address, '127.255.255.')) {
+                throw new FeedAccessDenied('Spamhaus DBL returned a DQS error.');
+            }
+            if (isset(self::THREATS[$address])) {
+                $matches[self::THREATS[$address]][$address] = true;
+            } elseif (!in_array($address, self::REPUTATION_ONLY, true)) {
+                throw new RuntimeException('Unexpected Spamhaus DBL response.');
+            }
+        }
+
+        $sightings = [];
+        foreach ($matches as $category => $codes) {
+            $responses = implode(', ', array_keys($codes));
+            $sightings[] = new Sighting($category, note: "Spamhaus DBL matched $domain. DNS A responses: $responses.");
+        }
+        return $sightings;
+    }
+};
