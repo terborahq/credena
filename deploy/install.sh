@@ -307,6 +307,13 @@ cleanup_database() {
 cleanup_install() {
   local status=$?
   trap - EXIT
+  if ((status != 0)); then
+    printf 'ERROR: Installation stopped while %s (exit %s).\n' "$install_phase" "$status" >&2
+    if ((app_published)); then
+      printf 'Credena is available at %s and its database was retained for recovery.\n' "$APP_DIR" >&2
+      show_admin_credentials >&2
+    fi
+  fi
   if [[ -n $stage && -d $stage ]]; then rm -rf -- "$stage"; fi
   if ((status != 0 && app_published == 0)); then
     cleanup_database
@@ -335,30 +342,20 @@ as_credena() {
 }
 
 create_admin() {
-  local password confirmation
-  while true; do
-    admin_email=$(ask 'Administrator email' "${admin_email:-}") || fail 'Could not read the administrator email.'
-    admin_username=$(ask 'Administrator username' "${admin_username:-admin}") || fail 'Could not read the username.'
-    printf 'Administrator password: ' >&3
-    IFS= read -rs password <&3 || fail 'Could not read the password.'
-    printf '\nConfirm administrator password: ' >&3
-    IFS= read -rs confirmation <&3 || fail 'Could not read the password confirmation.'
-    printf '\n' >&3
-    if [[ $password != "$confirmation" ]]; then
-      printf 'Passwords differ. Try again.\n' >&3
-      continue
-    fi
-    if as_credena "$php_cli" -d memory_limit=256M "$stage/bin/create-admin-user.php" "$admin_email" "$admin_username" <<< "$password"; then
-      return
-    fi
-    printf 'Correct the administrator details above and try again.\n' >&3
-  done
+  # Pass the generated password through stdin so it stays out of command arguments.
+  # shellcheck disable=SC2016
+  admin_password=$("$php_cli" -r 'echo bin2hex(random_bytes(24));')
+  as_credena "$php_cli" -d memory_limit=256M "$stage/bin/create-admin-user.php" "$admin_email" admin <<< "$admin_password"
+}
+
+show_admin_credentials() {
+  printf 'Administrator username: admin\nSign-in email: %s\nGenerated password: %s\n' "$admin_email" "$admin_password"
 }
 
 main() (
   case "${1:-}" in
     -h|--help)
-      printf 'Usage: sudo bash deploy/install.sh\nRun from a complete Credena checkout. The installer asks for a new VPS or an existing Namingo Registrar installation.\n'
+      printf 'Usage: sudo bash deploy/install.sh\nRun from a complete Credena checkout. Install on a new VPS or reuse an existing Caddy and PHP-FPM setup.\n'
       exit 0 ;;
   esac
   [[ $# == 0 ]] || fail 'Unknown arguments. Use --help.'
@@ -376,7 +373,7 @@ main() (
   fi
 
   exec 3<>/dev/tty || fail 'An interactive terminal is required.'
-  printf '1) New VPS\n2) Alongside Namingo Registrar\n' >&3
+  printf '1) New VPS\n2) Reuse existing Caddy (including Namingo Registrar)\n' >&3
   mode=$(ask 'Installation mode' '1') || fail 'Could not read the installation mode.'
   case $mode in
     1)
@@ -400,7 +397,7 @@ main() (
       php_version=$(ask 'PHP-FPM version for Credena' "${active_fpm%%$'\n'*}") || fail 'Could not read the PHP version.'
       grep -Fxq -- "$php_version" <<< "$active_fpm" || fail 'Choose a running PHP-FPM version from the list.'
       ;;
-    *) fail 'Choose 1 for a new VPS or 2 to install alongside Namingo Registrar.' ;;
+    *) fail 'Choose 1 for a new VPS or 2 to reuse existing Caddy and PHP-FPM.' ;;
   esac
 
   choose_database
@@ -429,6 +426,10 @@ main() (
     "$php_cli" -r 'foreach (array_slice($argv, 1) as $ip) { if (!filter_var($ip, FILTER_VALIDATE_IP)) exit(1); }' "${bind_ips[@]}" ||
       fail 'Enter only space-separated IPv4 or IPv6 addresses.'
   fi
+
+  admin_email=$(ask 'Administrator sign-in email' "admin@$panel_host") || fail 'Could not read the administrator email.'
+  [[ $admin_email == ?*@?* && $admin_email != *[[:space:]]* ]] ||
+    fail 'Enter a valid email address for the admin account.'
 
   printf '\nCredena: https://%s\nInstall path: %s\nPHP: %s (dedicated pool)\nDatabase: %s\nDNS and inbound TCP ports 80/443 must already reach this VPS.\n' \
     "$panel_host" "$APP_DIR" "$php_version" "$database_label" >&3
@@ -474,6 +475,7 @@ main() (
   db_user_created=0
   system_user_created=0
   app_published=0
+  install_phase='preparing application files'
   trap cleanup_install EXIT
   trap 'exit 130' INT
   trap 'exit 143' TERM
@@ -485,10 +487,12 @@ main() (
   rm -f -- "$stage/public/assets/"{tabler.min.js,tabler.min.css}
   mkdir -m 0750 "$stage/var"
   chown -Rh credena:credena "$stage"
+  install_phase='installing Composer dependencies'
   (
     cd -- "$stage"
     as_credena "$php_cli" "$(command -v composer)" install --no-dev --optimize-autoloader --no-interaction
   )
+  install_phase='initializing the database'
   prepare_database
   sed -e "s|^APP_URL=.*|APP_URL=https://$panel_host|" -e "s|^APP_DOMAIN=.*|APP_DOMAIN=$panel_host|" \
     -e "s|^DB_DRIVER=.*|DB_DRIVER=$database|" -e "s|^DB_DATABASE=.*|DB_DATABASE=$db_name|" \
@@ -499,11 +503,16 @@ main() (
   chmod 0640 "$stage/.env"
   as_credena "$php_cli" "$stage/bin/install-db.php"
   if [[ $database == mysql ]]; then
+    install_phase='restricting the MariaDB / MySQL account'
     db_root <<'SQL'
 REVOKE CREATE, ALTER, INDEX, REFERENCES ON credena.* FROM 'credena'@'127.0.0.1';
 SQL
   fi
+  install_phase='creating the administrator'
+  printf '\nCreating the admin account with a generated password...\n'
   create_admin
+  install_phase='publishing the application'
+  printf 'Publishing Credena to %s...\n' "$APP_DIR"
   rm -rf -- "$stage/.config" "$stage/.cache" "$stage/.local"
   chown -Rh root:credena "$stage"
   chmod -R g+rX,o-rwx "$stage"
@@ -514,6 +523,8 @@ SQL
   [[ ! -d $stage ]] || fail "The install path already exists: $APP_DIR."
   app_published=1
 
+  install_phase='configuring PHP-FPM'
+  printf 'Configuring the Credena PHP-FPM pool...\n'
   render_pool | install -m 0644 /dev/stdin "$pool_file"
   fpm_action=reload
   if [[ $mode == 1 ]] && ! systemctl is-active --quiet "$fpm_service"; then fpm_action=start; fi
@@ -523,14 +534,16 @@ SQL
     fail "PHP-FPM could not load the Credena pool. App files were retained at $APP_DIR."
   fi
 
+  install_phase='configuring Caddy'
+  printf 'Configuring Caddy for %s...\n' "$panel_host"
   caddy_action=reload
   if [[ $mode == 1 ]]; then
     systemctl enable "$fpm_service" caddy.service
     if ! systemctl is-active --quiet caddy.service; then caddy_action=start; fi
   fi
   publish_caddy "$panel_host" "$caddy_action" "${bind_ips[@]}"
-  printf '\nCredena configured at https://%s/login\nAdministrator: %s (%s)\nApp and environment: %s\n' \
-    "$panel_host" "$admin_username" "$admin_email" "$APP_DIR"
+  printf '\nCredena configured at https://%s/login\nApp and environment: %s\n' "$panel_host" "$APP_DIR"
+  show_admin_credentials
   printf 'Configure SMTP in %s/.env to enable registration and password reset emails.\n' "$APP_DIR"
 )
 
