@@ -26,3 +26,9 @@ MAIL_FROM_NAME=Credena
 WEB_AUTHN_ENABLED=false
 # Generate with php -r 'echo bin2hex(random_bytes(32)), PHP_EOL;'
 WEBAUTHN_DUMMY_SECRET=
+
+# Monitoring CLI settings. Configure the SURBL-authorized DNS zone and resolver together.
+MONITOR_CONCURRENCY=16
+SURBL_MW_ZONE=
+SURBL_MW_RESOLVER=
+SURBL_MW_PORT=53

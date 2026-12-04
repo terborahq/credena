@@ -1,0 +1,24 @@
+<?php
+
+namespace App\Monitoring;
+
+use App\Lib\Input;
+use App\Models\Catalog;
+use InvalidArgumentException;
+
+final readonly class Sighting
+{
+    public function __construct(
+        public string $category,
+        public ?string $url = null,
+        public ?string $note = null,
+    ) {
+        Input::choice($category, Catalog::CATEGORIES, 'threat category');
+        if ($url !== null && (strlen($url) > 16384 || preg_match('/[\p{Z}\p{C}]/u', $url) !== 0
+            || !filter_var($url, FILTER_VALIDATE_URL)
+            || !in_array(strtolower(parse_url($url, PHP_URL_SCHEME) ?? ''), ['http', 'https'], true))) {
+            throw new InvalidArgumentException('A sighting URL must be a valid HTTP or HTTPS URL.');
+        }
+        Input::text($note, 'Sighting note', 4000, false);
+    }
+}

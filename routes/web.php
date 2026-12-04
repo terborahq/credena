@@ -4,6 +4,7 @@ use App\Controllers\Auth\AuthController;
 use App\Controllers\Auth\PasswordController;
 use App\Controllers\CasesController;
 use App\Controllers\EvidenceController;
+use App\Controllers\FeedsController;
 use App\Controllers\HomeController;
 use App\Controllers\MonitoringController;
 use App\Controllers\ProfileController;
@@ -30,6 +31,7 @@ $app->map(['GET', 'POST'], '/share/{token:[a-f0-9]{64}}', ShareController::class
 $app->group('', function ($routes) {
     $routes->get('/dashboard', HomeController::class . ':dashboard')->setName('home');
     $routes->get('/domains', MonitoringController::class . ':domains')->setName('domains');
+    $routes->get('/settings/feeds', FeedsController::class . ':index')->setName('feeds');
     $routes->get('/settings', MonitoringController::class . ':settings')->setName('settings');
     $routes->get('/cases', CasesController::class . ':index')->setName('cases');
     $routes->map(['GET', 'POST'], '/cases/new', CasesController::class . ':create')->setName('case.new');

@@ -46,6 +46,31 @@ final class Monitoring extends Store
         return compact('domains', 'total', 'page', 'pages', 'offset');
     }
 
+    public function inventoryBatch(int $revision, string $after, int $limit): array
+    {
+        return $this->query('SELECT d.domain FROM monitored_domains d JOIN monitoring_settings s ON s.id = 1 AND s.source = d.source
+            WHERE s.revision = ? AND d.domain > ? ORDER BY d.domain LIMIT ' . $limit, [$revision, $after])->fetchAll(PDO::FETCH_COLUMN);
+    }
+
+    public function startRun(string $key, string $feed): int
+    {
+        return $this->insert('monitoring_runs', [
+            'run_key' => $key, 'source_name' => $feed, 'scope_name' => 'workspace', 'status' => 'running', 'started_at' => time(),
+        ]);
+    }
+
+    public function updateRun(int $id, int $reviewed, int $failed, string $status = 'running', ?string $detail = null): void
+    {
+        $this->query('UPDATE monitoring_runs SET domains_reviewed = ?, domains_failed = ?, status = ?, finished_at = ?, details = ? WHERE id = ?',
+            [$reviewed, $failed, $status, $status === 'running' ? null : time(), $detail, $id]);
+    }
+
+    public function latestRun(string $feedKey): ?array
+    {
+        return $this->row('SELECT status, started_at, finished_at, domains_reviewed, domains_failed, details
+            FROM monitoring_runs WHERE run_key LIKE ? ORDER BY id DESC LIMIT 1', ['worker:' . $feedKey . ':%']);
+    }
+
     public function selectSource(string $source, ?string $tlds, int $revision): void
     {
         if ($source === 'registry_czds') {

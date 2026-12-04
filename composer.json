@@ -13,6 +13,7 @@
         "argora/tabler-assets": "^1.4",
         "bacon/bacon-qr-code": "^3.0.1",
         "bjeavons/zxcvbn-php": "^1.4.2",
+        "daverandom/libdns": "^2.1",
         "dragonofmercy/phppdf": "^1.12.5",
         "lbuchs/webauthn": "^2.2",
         "nyholm/psr7": "^1.8.2",

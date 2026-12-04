@@ -1,0 +1,95 @@
+<?php
+
+namespace App\Monitoring;
+
+use App\Models\CaseStore;
+use App\Models\Monitoring;
+use Swoole\Coroutine;
+use Swoole\Coroutine\Channel;
+use Throwable;
+
+final class Monitor
+{
+    public function __construct(private Monitoring $inventory, private CaseStore $cases, private int $concurrency)
+    {
+    }
+
+    public function run(string $key, Feed $feed, int $revision): bool
+    {
+        $name = $feed->name();
+        $reference = $feed->reference();
+        $runId = $this->inventory->startRun('worker:' . $key . ':' . bin2hex(random_bytes(12)), $name);
+        $limit = $this->concurrency * 2;
+        $reviewed = $failed = 0;
+        $reason = null;
+        try {
+            Coroutine\run(function () use ($feed, $key, $name, $reference, $revision, $runId, $limit, &$reviewed, &$failed, &$reason) {
+                $jobs = new Channel($limit);
+                $results = new Channel($limit);
+                for ($index = 0; $index < $this->concurrency; $index++) {
+                    Coroutine::create($this->worker(...), clone $feed, $jobs, $results);
+                }
+
+                try {
+                    $after = '';
+                    $failedBatches = 0;
+                    while ($domains = $this->inventory->inventoryBatch($revision, $after, $limit)) {
+                        foreach ($domains as $domain) {
+                            $jobs->push($domain);
+                        }
+                        $blocked = false;
+                        $batchReviewed = 0;
+                        foreach ($domains as $_) {
+                            [$domain, $seenAt, $sightings, $error] = $results->pop();
+                            if ($error !== null) {
+                                $blocked = $blocked || $error instanceof FeedAccessDenied;
+                                $failed++;
+                                continue;
+                            }
+                            foreach ($sightings as $sighting) {
+                                if (!$this->cases->recordMonitoring($runId, $revision, $key, $name, $reference, $domain, $sighting, $seenAt)) {
+                                    $reason = 'The domain source changed during this run.';
+                                    break 3;
+                                }
+                            }
+                            $reviewed++;
+                            $batchReviewed++;
+                        }
+                        $this->inventory->updateRun($runId, $reviewed, $failed);
+                        $failedBatches = $batchReviewed > 0 ? 0 : $failedBatches + 1;
+                        if ($blocked || $failedBatches >= 2) {
+                            $reason = $blocked ? 'The feed denied access.' : 'The feed failed all lookups in two consecutive batches.';
+                            break;
+                        }
+                        $after = end($domains);
+                    }
+                    if ((int) ($this->inventory->settings()['revision'] ?? -1) !== $revision) {
+                        $reason = 'The domain source changed during this run.';
+                    }
+                } finally {
+                    $jobs->close();
+                }
+            });
+        } catch (Throwable $error) {
+            $this->inventory->updateRun($runId, $reviewed, $failed, $reviewed ? 'partial' : 'failed', 'The worker stopped unexpectedly.');
+            throw $error;
+        }
+
+        $status = $reason === null && $failed === 0 ? 'completed' : ($reviewed > 0 ? 'partial' : 'failed');
+        $this->inventory->updateRun($runId, $reviewed, $failed, $status, $reason);
+        fwrite(STDOUT, "$name: $status, $reviewed checked, $failed failed.\n");
+        return $status === 'completed';
+    }
+
+    private function worker(Feed $feed, Channel $jobs, Channel $results): void
+    {
+        while (($domain = $jobs->pop()) !== false) {
+            try {
+                $sightings = $feed->check($domain);
+                $results->push([$domain, time(), $sightings, null]);
+            } catch (Throwable $error) {
+                $results->push([$domain, time(), [], $error]);
+            }
+        }
+    }
+}

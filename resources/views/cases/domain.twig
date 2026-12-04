@@ -29,6 +29,7 @@
           <dt>Last seen</dt><dd>{{ detection.last_seen_at|date('M j, Y H:i','UTC') }} UTC</dd>
           {% if detection.cleared_at %}<dt>Delisted</dt><dd>{{ detection.cleared_at|date('M j, Y H:i','UTC') }} UTC</dd>{% endif %}
           <dt>{{ detection.cleared_at ? 'Time until delisting' : 'Observed span' }}</dt><dd>{{ duration((detection.cleared_at ?: detection.last_seen_at) - detection.first_seen_at) }}</dd>
+          {% if detection.observed_url %}<dt>Observed URL</dt><dd class="text-break font-monospace">{{ detection.observed_url }}</dd>{% endif %}
           {% if detection.source_reference %}<dt>Source reference</dt><dd class="mono">{{ detection.source_reference }}</dd>{% endif %}
           {% if detection.run_key %}<dt>Monitoring run</dt><dd class="mono">{{ detection.run_key }}</dd>{% endif %}
         </dl>

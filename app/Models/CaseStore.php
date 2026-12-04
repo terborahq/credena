@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Monitoring\Sighting;
 use InvalidArgumentException;
 
 final class CaseStore extends Store
@@ -95,7 +96,8 @@ final class CaseStore extends Store
         }
         $snapshots = $this->rows('SELECT s.*, u.username FROM domain_snapshots s LEFT JOIN users u ON u.id = s.captured_by
             WHERE s.case_domain_id = ? ORDER BY s.captured_at DESC, s.id DESC', [$domainId]);
-        $detections = $this->rows('SELECT n.*, r.run_key FROM domain_detections n LEFT JOIN monitoring_runs r ON r.id = n.run_id
+        $detections = $this->rows('SELECT n.*, r.run_key, e.observed_url FROM domain_detections n
+            LEFT JOIN monitoring_runs r ON r.id = n.run_id LEFT JOIN monitoring_evidence e ON e.detection_id = n.id
             WHERE n.case_domain_id = ? ORDER BY n.first_seen_at DESC, n.id DESC', [$domainId]);
         return compact('domain', 'snapshots', 'detections');
     }
@@ -130,22 +132,7 @@ final class CaseStore extends Store
             throw new InvalidArgumentException('A monitoring case requires a stable intake key.');
         }
         try {
-            return $this->transaction(function () use ($case, $domains, $actor, $source, $intakeKey) {
-                $now = time();
-                $reference = 'CR-' . strtoupper(bin2hex(random_bytes(6)));
-                $this->validateAssignee($case['assigned_to'] ?? null);
-                $caseId = $this->insert('abuse_cases', [
-                    'reference' => $reference, 'category' => $case['category'], 'priority' => $case['priority'],
-                    'note' => $case['note'] ?? '', 'assigned_to' => $case['assigned_to'] ?? null,
-                    'discovered_at' => $case['discovered_at'] ?? $now, 'status' => 'open', 'source' => $source,
-                    'intake_key' => $intakeKey, 'opened_by' => $actor, 'created_at' => $now, 'updated_at' => $now,
-                ]);
-                foreach ($domains as $domain) {
-                    $this->insertDomain($caseId, $domain);
-                }
-                $this->event($caseId, 'discovered', Catalog::SOURCES[$source], $actor, occurredAt: $case['discovered_at'] ?? $now);
-                return $reference;
-            });
+            return $this->transaction(fn() => $this->insertCase($case, $domains, $actor, $source, $intakeKey)['reference']);
         } catch (\PDOException $error) {
             if ($intakeKey !== null && str_starts_with($error->getCode(), '23')) {
                 $existing = $this->row('SELECT reference FROM abuse_cases WHERE intake_key = ?', [$intakeKey]);
@@ -155,6 +142,54 @@ final class CaseStore extends Store
             }
             throw $error;
         }
+    }
+
+    public function recordMonitoring(int $runId, int $revision, string $feedKey, string $feedName, string $reference,
+        string $domain, Sighting $sighting, int $seenAt): bool
+    {
+        $caseKey = 'feed:' . hash('sha256', "$feedKey\0$domain\0" . $sighting->category);
+        $observationKey = hash('sha256', $caseKey . "\0" . ($sighting->url ?? ''));
+        return $this->transaction(function () use ($runId, $revision, $feedName, $reference, $domain, $sighting, $seenAt, $caseKey, $observationKey) {
+            // A CSV import or source change cannot interleave with a case from that inventory.
+            $this->query('UPDATE monitoring_settings SET revision = revision WHERE id = 1 AND revision = ?', [$revision]);
+            $activeRevision = $this->query('SELECT revision FROM monitoring_settings WHERE id = 1')->fetchColumn();
+            if ($activeRevision === false || (int) $activeRevision !== $revision) {
+                return false;
+            }
+
+            $case = $this->row('SELECT id FROM abuse_cases WHERE intake_key = ?', [$caseKey]);
+            if ($case === null) {
+                $case = $this->insertCase([
+                    'category' => $sighting->category, 'priority' => 'normal',
+                    'note' => "Reported by $feedName.", 'discovered_at' => $seenAt,
+                ], [$domain], null, 'monitoring', $caseKey);
+            }
+            $caseId = (int) $case['id'];
+            $this->query('UPDATE abuse_cases SET updated_at = updated_at WHERE id = ?', [$caseId]);
+            $existing = $this->row('SELECT d.id, d.case_domain_id, d.last_seen_at, d.cleared_at FROM monitoring_evidence e
+                JOIN domain_detections d ON d.id = e.detection_id WHERE e.observation_key = ?', [$observationKey]);
+            if ($existing === null) {
+                $domainId = (int) $this->query('SELECT id FROM case_domains WHERE case_id = ? AND domain = ?', [$caseId, $domain])->fetchColumn();
+                $detectionId = $this->insertDetection($caseId, $domainId, null, [
+                    'run_id' => $runId, 'source_name' => $feedName, 'source_reference' => $reference,
+                    'first_seen_at' => $seenAt, 'last_seen_at' => $seenAt, 'note' => $sighting->note,
+                ]);
+                $this->query('INSERT INTO monitoring_evidence (observation_key, detection_id, observed_url) VALUES (?, ?, ?)',
+                    [$observationKey, $detectionId, $sighting->url]);
+                $this->touch($caseId);
+                return true;
+            }
+            if ($seenAt > $existing['last_seen_at']) {
+                $renewed = $existing['cleared_at'] !== null && $existing['cleared_at'] <= $seenAt;
+                $this->query('UPDATE domain_detections SET run_id = ?, last_seen_at = ?, cleared_at = ? WHERE id = ?',
+                    [$runId, $seenAt, $renewed ? null : $existing['cleared_at'], $existing['id']]);
+                if ($renewed) {
+                    $this->event($caseId, 'detection_updated', "$feedName · sighting renewed", null, (int) $existing['case_domain_id'], $seenAt);
+                    $this->touch($caseId);
+                }
+            }
+            return true;
+        });
     }
 
     public function updateCase(int $caseId, int $actor, array $data): void
@@ -239,11 +274,7 @@ final class CaseStore extends Store
     {
         $this->write($caseId, function () use ($caseId, $domainId, $actor, $values) {
             $this->requireDomain($caseId, $domainId);
-            $fields = array_intersect_key($values, array_flip([
-                'run_id', 'source_name', 'source_reference', 'first_seen_at', 'last_seen_at', 'cleared_at', 'note',
-            ]));
-            $this->insert('domain_detections', ['case_domain_id' => $domainId] + $fields);
-            $this->event($caseId, 'detection', $values['source_name'], $actor, $domainId, $values['first_seen_at']);
+            $this->insertDetection($caseId, $domainId, $actor, $values);
         });
     }
 
@@ -344,6 +375,39 @@ final class CaseStore extends Store
         });
     }
 
+    private function insertCase(array $case, array $domains, ?int $actor, string $source, ?string $intakeKey): array
+    {
+        $now = time();
+        $reference = 'CR-' . strtoupper(bin2hex(random_bytes(6)));
+        $this->validateAssignee($case['assigned_to'] ?? null);
+        $id = $this->insert('abuse_cases', [
+            'reference' => $reference, 'category' => $case['category'], 'priority' => $case['priority'],
+            'note' => $case['note'] ?? '', 'assigned_to' => $case['assigned_to'] ?? null,
+            'discovered_at' => $case['discovered_at'] ?? $now, 'status' => 'open', 'source' => $source,
+            'intake_key' => $intakeKey, 'opened_by' => $actor, 'created_at' => $now, 'updated_at' => $now,
+        ]);
+        foreach ($domains as $domain) {
+            $this->insertDomain($id, $domain);
+        }
+        $this->event($id, 'discovered', Catalog::SOURCES[$source], $actor, occurredAt: $case['discovered_at'] ?? $now);
+        return compact('id', 'reference');
+    }
+
+    private function insertDetection(int $caseId, int $domainId, ?int $actor, array $values): int
+    {
+        $fields = array_intersect_key($values, array_flip([
+            'run_id', 'source_name', 'source_reference', 'first_seen_at', 'last_seen_at', 'cleared_at', 'note',
+        ]));
+        $id = $this->insert('domain_detections', ['case_domain_id' => $domainId] + $fields);
+        $this->event($caseId, 'detection', $values['source_name'], $actor, $domainId, $values['first_seen_at']);
+        return $id;
+    }
+
+    private function touch(int $caseId): void
+    {
+        $this->query('UPDATE abuse_cases SET updated_at = ?, edit_version = edit_version + 1 WHERE id = ?', [time(), $caseId]);
+    }
+
     private function write(int $id, callable $callback): mixed
     {
         return $this->transaction(function () use ($id, $callback) {
@@ -354,7 +418,7 @@ final class CaseStore extends Store
                 throw new InvalidArgumentException('Case not found.');
             }
             $result = $callback($case);
-            $this->query('UPDATE abuse_cases SET updated_at = ?, edit_version = edit_version + 1 WHERE id = ?', [time(), $id]);
+            $this->touch($id);
             return $result;
         });
     }
