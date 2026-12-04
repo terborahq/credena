@@ -70,4 +70,6 @@ The panel writes timeline records for domain evidence and case actions. It does 
 
 ## License
 
-MIT. Foundry’s copyright and license are preserved in [LICENSE](LICENSE). Tabler is installed through the pinned Composer dependency. Inter’s license is included in [Inter-LICENSE.txt](public/assets/fonts/Inter-LICENSE.txt).
+Credena is licensed under the [GNU Affero General Public License, version 3.0](LICENSE) (`AGPL-3.0-only`).
+
+Code adapted from Argora Foundry carries its [original MIT notice](licenses/foundry-mit.txt). Tabler is installed through the pinned Composer dependency. Inter’s license is included in [Inter-LICENSE.txt](public/assets/fonts/Inter-LICENSE.txt).
