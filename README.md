@@ -69,9 +69,8 @@ For CSV uploads up to 32 MiB on existing installations, set `upload_max_filesize
 Install the latest stable Swoole release, version 6.3.0 or newer, for the PHP CLI used by Credena. On supported Sury installations the package is `php<VERSION>-swoole`. Confirm the CLI version with `php --ri swoole`. The web panel can run independently of the worker.
 
 1. Import the registrar inventory from **Settings** and upgrade the database if this is an existing installation.
-2. Obtain an authorized SURBL Multi access method from [SURBL's data feed service](https://www.surbl.org/data-feed). Use a licensed local DNS mirror or an approved private resolver that serves the Multi A-record bitmask and accepts DNS over TCP.
-3. In `.env`, set `SURBL_MW_ZONE` to the lookup zone and `SURBL_MW_RESOLVER` to the resolver's IP address. Set `SURBL_MW_PORT` if it differs from 53. Only configured feeds run. For private zones and sensitive inventory, use a local resolver or a private network to the approved resolver.
-4. Run the monitor as the application user and check **Settings → Feeds**. Schedule the command at an interval that suits your inventory and feed agreement.
+2. Configure one or more feeds below. Only configured feeds run.
+3. Run the monitor as the application user and check **Settings → Feeds**. Schedule the command at an interval that suits your inventory and feed agreement.
 
 ```sh
 sudo -u credena /usr/bin/php8.4 /opt/credena/bin/monitor.php
@@ -85,7 +84,21 @@ For example, use the following in the `credena` user's crontab on a PHP 8.4 inst
 
 `MONITOR_CONCURRENCY` controls the number of simultaneous lookups per feed, from 1 to 128 with a default of 16. A local lock prevents overlapping invocations. Runs report successful checks and failures; a partial or failed run exits nonzero. A repeated match updates its sighting in the existing case. Closed cases retain their status.
 
-The built-in SURBL MW module checks the malware bit in Multi DNS A responses and records the feed, evidence, and first and latest observation times. SURBL MW provides domain-level evidence. Feed modules that supply complete HTTP or HTTPS URLs can store each reported URL exactly as received. Credena displays those URLs as text and never visits them.
+### SURBL Malware
+
+Obtain an authorized SURBL Multi access method from [SURBL's data feed service](https://www.surbl.org/data-feed). Use a licensed local DNS mirror or an approved private resolver that serves the Multi A-record bitmask and accepts DNS over TCP. In `.env`, set `SURBL_MW_ZONE` to the lookup zone and `SURBL_MW_RESOLVER` to the resolver's IP address. Set `SURBL_MW_PORT` if it differs from 53. For private zones and sensitive inventory, use a local resolver or a private network to the approved resolver.
+
+The SURBL MW module checks the malware bit in Multi DNS A responses and records the feed, evidence, and first and latest observation times. SURBL MW provides domain-level evidence.
+
+### Spamhaus Domain Blocklist
+
+To enable the Spamhaus DBL module, obtain a DQS subscription with DBL access that covers your monitoring use. Set `SPAMHAUS_DQS_KEY` and `SPAMHAUS_DBL_RESOLVER` in `.env`. Set `SPAMHAUS_DBL_PORT` if your resolver uses a port other than 53. The resolver must accept DNS over TCP. Keep it on a trusted private network and protect its DNS logs because the key is part of each DNS query. See [Spamhaus DQS access and authentication](https://docs.spamhaus.com/datasets/docs/source/70-access-methods/data-query-service/020-dqs-auth.html).
+
+Credena opens cases for the DBL phishing, malware and botnet codes, including those for abused legitimate domains. Generic spam, low-reputation and redirector listings count as completed lookups. The feed records the matched domain and return codes. [See the Spamhaus DBL return codes](https://www.spamhaus.org/blocklists/domain-blocklist/).
+
+### Additional feed modules
+
+Modules that supply complete HTTP or HTTPS URLs can store each URL exactly as received. Credena displays observed URLs as plain text.
 
 To add a feed, place a trusted PHP file in `bin/feeds/` whose filename is a stable lowercase ID, such as `example-mw.php`. Return an implementation of `App\Monitoring\Feed`. Keep configuration in the environment and defer I/O until `check()`. The runner clones one instance per coroutine, passes in one inventory domain at a time, and persists the returned `Sighting` objects. Return an empty list for a successful lookup with no match. Throw for a failed lookup or use `FeedAccessDenied` for a rejected subscription or blocked feed. Both the worker and the panel discover the same modules. Keep the code directory writable only by deployment administrators.
 
