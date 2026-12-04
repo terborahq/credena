@@ -190,15 +190,126 @@ publish_caddy() (
   printf 'Original Caddyfile backup: %s\n' "$backup"
 )
 
-db_root() { mariadb --no-defaults --protocol=socket --user=root "$@"; }
+choose_database() {
+  local choice
+  printf '1) SQLite\n2) MariaDB / MySQL\n3) PostgreSQL\n' >&3
+  choice=$(ask 'Database backend' '1') || fail 'Could not read the database choice.'
+  database_packages=()
+  database_service=
+  case $choice in
+    1)
+      database=sqlite
+      database_label=SQLite
+      database_extension=sqlite3
+      ;;
+    2)
+      database=mysql
+      database_label='MariaDB / MySQL'
+      database_extension=mysql
+      database_packages=(mariadb-server mariadb-client)
+      database_service=mariadb.service
+      ;;
+    3)
+      database=pgsql
+      database_label=PostgreSQL
+      database_extension=pgsql
+      database_packages=(postgresql postgresql-client)
+      database_service=postgresql.service
+      ;;
+    *) fail 'Choose 1 for SQLite, 2 for MariaDB / MySQL, or 3 for PostgreSQL.' ;;
+  esac
+}
+
+db_root() {
+  env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin "$mysql_client" --no-defaults --protocol=socket --user=root "$@"
+}
+
+pg_root() {
+  local db=$1
+  shift
+  runuser -u postgres -- env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin \
+    psql -X --no-password --set=ON_ERROR_STOP=1 --username=postgres --dbname="$db" "$@"
+}
+
+check_database() {
+  local conflicts
+  case $database in
+    mysql)
+      if ! mysql_client=$(command -v mariadb) && ! mysql_client=$(command -v mysql); then
+        fail 'Install the local MariaDB or MySQL client before using this backend.'
+      fi
+      if ! db_port=$(db_root -NBe 'SELECT @@port WHERE @@skip_networking = 0') || [[ ! $db_port =~ ^[0-9]+$ ]]; then
+        fail 'MariaDB / MySQL must accept local root socket administration and loopback TCP connections.'
+      fi
+      conflicts=$(db_root -NBe "SELECT EXISTS (SELECT 1 FROM information_schema.SCHEMATA WHERE SCHEMA_NAME='credena')
+        OR EXISTS (SELECT 1 FROM mysql.user WHERE User='credena')")
+      ;;
+    pgsql)
+      command -v psql >/dev/null || fail 'Install the local PostgreSQL client before using this backend.'
+      if ! db_port=$(pg_root postgres -Atqc "SELECT current_setting('port') WHERE current_setting('listen_addresses') <> ''") ||
+        [[ ! $db_port =~ ^[0-9]+$ ]]; then
+        fail 'PostgreSQL must accept local administration as the postgres OS user and loopback TCP connections.'
+      fi
+      conflicts=$(pg_root postgres -Atqc "SELECT
+        (EXISTS (SELECT 1 FROM pg_database WHERE datname = 'credena')
+        OR EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'credena'))::int")
+      ;;
+    sqlite) return 0 ;;
+  esac
+  [[ $conflicts == 0 ]] || fail "A $database_label database or account named credena already exists."
+}
+
+prepare_database() {
+  local db_password
+  db_name=var/credena.sqlite
+  db_settings=
+  [[ $database != sqlite ]] || return 0
+  db_name=credena
+  # shellcheck disable=SC2016
+  db_password=$("$php_cli" -r 'echo bin2hex(random_bytes(32));')
+  if [[ $database == mysql ]]; then
+    db_root -e 'CREATE DATABASE credena CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci'
+    database_created=1
+    db_root <<SQL
+CREATE USER 'credena'@'127.0.0.1' IDENTIFIED BY '$db_password';
+SQL
+    db_user_created=1
+    db_root <<'SQL'
+GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, INDEX, REFERENCES ON credena.* TO 'credena'@'127.0.0.1';
+SQL
+  else
+    pg_root postgres <<SQL
+CREATE ROLE credena LOGIN PASSWORD '$db_password';
+SQL
+    db_user_created=1
+    pg_root postgres -c "CREATE DATABASE credena OWNER credena ENCODING 'UTF8' TEMPLATE template0"
+    database_created=1
+    pg_root postgres -c 'REVOKE CONNECT, TEMPORARY ON DATABASE credena FROM PUBLIC'
+    # Older clusters may grant CREATE on the public schema to all roles.
+    pg_root credena -c 'REVOKE CREATE ON SCHEMA public FROM PUBLIC; GRANT USAGE, CREATE ON SCHEMA public TO credena'
+  fi
+  printf -v db_settings 'DB_HOST=127.0.0.1\nDB_PORT=%s\nDB_USERNAME=credena\nDB_PASSWORD=%s\n' "$db_port" "$db_password"
+}
+
+cleanup_database() {
+  case $database in
+    mysql)
+      if ((database_created)); then db_root -e 'DROP DATABASE credena' || true; fi
+      if ((db_user_created)); then db_root -e "DROP USER 'credena'@'127.0.0.1'" || true; fi
+      ;;
+    pgsql)
+      if ((database_created)); then pg_root postgres -c 'DROP DATABASE credena' || true; fi
+      if ((db_user_created)); then pg_root postgres -c 'DROP ROLE credena' || true; fi
+      ;;
+  esac
+}
 
 cleanup_install() {
   local status=$?
   trap - EXIT
   if [[ -n $stage && -d $stage ]]; then rm -rf -- "$stage"; fi
   if ((status != 0 && app_published == 0)); then
-    if ((db_user_created)); then db_root -e "DROP USER 'credena'@'127.0.0.1'" || true; fi
-    if ((database_created)); then db_root -e 'DROP DATABASE credena' || true; fi
+    cleanup_database
     if ((system_user_created)); then userdel credena || true; fi
   fi
   exit "$status"
@@ -267,7 +378,6 @@ main() (
   exec 3<>/dev/tty || fail 'An interactive terminal is required.'
   printf '1) New VPS\n2) Alongside Namingo Registrar\n' >&3
   mode=$(ask 'Installation mode' '1') || fail 'Could not read the installation mode.'
-  db_port=3306
   case $mode in
     1)
       php_version=$(native_php_version "$ID" "$VERSION_ID") || fail 'New VPS mode supports Debian 13, Ubuntu 24.04 and Ubuntu 26.04.'
@@ -278,7 +388,6 @@ main() (
         listeners=$(ss -H -ltn '( sport = :80 or sport = :443 )')
         [[ -z $listeners ]] || fail 'TCP port 80 or 443 is already in use. Free those ports before choosing new VPS mode.'
       fi
-      database=sqlite
       ;;
     2)
       systemctl is-active --quiet caddy.service || fail 'Alongside mode requires the existing Caddy service to be running.'
@@ -290,24 +399,18 @@ main() (
       printf 'Running PHP-FPM versions: %s\n' "${active_fpm//$'\n'/, }" >&3
       php_version=$(ask 'PHP-FPM version for Credena' "${active_fpm%%$'\n'*}") || fail 'Could not read the PHP version.'
       grep -Fxq -- "$php_version" <<< "$active_fpm" || fail 'Choose a running PHP-FPM version from the list.'
-      php_cli=/usr/bin/php$php_version
-      [[ -x $php_cli ]] || fail "Missing $php_cli."
-      if php_has "$php_cli" pdo_mysql && command -v mariadb >/dev/null &&
-         db_port=$(db_root -NBe 'SELECT @@port WHERE @@skip_networking = 0' 2>/dev/null) && [[ $db_port =~ ^[0-9]+$ ]]; then
-        database=mysql
-        [[ $(db_root -NBe "SELECT COUNT(*) FROM information_schema.SCHEMATA WHERE SCHEMA_NAME='credena'") == 0 &&
-           $(db_root -NBe "SELECT COUNT(*) FROM mysql.user WHERE User='credena'") == 0 ]] ||
-          fail 'A MariaDB database or account named credena already exists.'
-      elif php_has "$php_cli" pdo_sqlite; then
-        database=sqlite
-      else
-        fail "No usable database driver. Enable php$php_version-sqlite3 or provide local root socket access to MariaDB."
-      fi
       ;;
     *) fail 'Choose 1 for a new VPS or 2 to install alongside Namingo Registrar.' ;;
   esac
 
+  choose_database
   php_cli=/usr/bin/php$php_version
+  if [[ $mode == 2 ]]; then
+    [[ -x $php_cli ]] || fail "Missing $php_cli."
+    php_has "$php_cli" "pdo_$database" ||
+      fail "Enable php$php_version-$database_extension in CLI and FPM before choosing $database_label."
+    check_database
+  fi
   fpm_binary=/usr/sbin/php-fpm$php_version
   fpm_service=php$php_version-fpm.service
   pool_file=/etc/php/$php_version/fpm/pool.d/credena.conf
@@ -328,7 +431,7 @@ main() (
   fi
 
   printf '\nCredena: https://%s\nInstall path: %s\nPHP: %s (dedicated pool)\nDatabase: %s\nDNS and inbound TCP ports 80/443 must already reach this VPS.\n' \
-    "$panel_host" "$APP_DIR" "$php_version" "$([[ $database == mysql ]] && printf 'Separate MariaDB database' || printf 'SQLite')" >&3
+    "$panel_host" "$APP_DIR" "$php_version" "$database_label" >&3
   answer=$(ask 'Install Credena now? (y/N)' 'N') || fail 'Could not read confirmation.'
   [[ ${answer,,} == y || ${answer,,} == yes ]] || fail 'Installation cancelled.'
 
@@ -344,7 +447,11 @@ main() (
     apt-get -o APT::Update::Error-Mode=any update
     DEBIAN_FRONTEND=noninteractive apt-get install -y composer caddy unzip \
       "php$php_version-cli" "php$php_version-fpm" "php$php_version-intl" "php$php_version-mbstring" \
-      "php$php_version-sqlite3" "php$php_version-xml"
+      "php$php_version-$database_extension" "php$php_version-xml" "${database_packages[@]}"
+    if [[ -n $database_service ]]; then
+      systemctl enable --now "$database_service"
+    fi
+    check_database
     check_caddy_service
     check_caddy_hostname "$panel_host"
   fi
@@ -382,24 +489,7 @@ main() (
     cd -- "$stage"
     as_credena "$php_cli" "$(command -v composer)" install --no-dev --optimize-autoloader --no-interaction
   )
-  db_name=var/credena.sqlite
-  db_settings=
-  if [[ $database == mysql ]]; then
-    db_name=credena
-    # shellcheck disable=SC2016
-    db_password=$("$php_cli" -r 'echo bin2hex(random_bytes(32));')
-    db_root -e 'CREATE DATABASE credena CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci'
-    database_created=1
-    db_root <<SQL
-CREATE USER 'credena'@'127.0.0.1' IDENTIFIED BY '$db_password';
-SQL
-    db_user_created=1
-    db_root <<'SQL'
-GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, INDEX, REFERENCES ON credena.* TO 'credena'@'127.0.0.1';
-SQL
-    printf -v db_settings 'DB_HOST=127.0.0.1\nDB_PORT=%s\nDB_USERNAME=credena\nDB_PASSWORD=%s\n' "$db_port" "$db_password"
-    unset db_password
-  fi
+  prepare_database
   sed -e "s|^APP_URL=.*|APP_URL=https://$panel_host|" -e "s|^APP_DOMAIN=.*|APP_DOMAIN=$panel_host|" \
     -e "s|^DB_DRIVER=.*|DB_DRIVER=$database|" -e "s|^DB_DATABASE=.*|DB_DATABASE=$db_name|" \
     "$source_dir/env-sample" > "$stage/.env"
