@@ -36,6 +36,29 @@ native_php_version() {
   esac
 }
 
+install_sury_repository() (
+  local suite=$1 version=$2 work
+  work=$(mktemp -d)
+  trap 'rm -rf -- "$work"' EXIT
+
+  curl --fail --silent --show-error --location --retry 3 \
+    https://packages.sury.org/debsuryorg-archive-keyring.deb -o "$work/keyring.deb"
+  dpkg -i "$work/keyring.deb"
+  install -m 0644 /dev/stdin /etc/apt/sources.list.d/credena-php.sources <<APT
+Types: deb
+URIs: https://packages.sury.org/php/
+Suites: $suite
+Components: main
+Signed-By: /usr/share/keyrings/debsuryorg-archive-keyring.gpg
+APT
+  # Keep the selected PHP version and its common package on the same archive.
+  install -m 0644 /dev/stdin /etc/apt/preferences.d/credena-php <<APT
+Package: php$version-* php-common
+Pin: origin packages.sury.org
+Pin-Priority: 1000
+APT
+)
+
 install_caddy_repository() (
   local keyring=/usr/share/keyrings/caddy-stable-archive-keyring.gpg
   local repository=https://dl.cloudsmith.io/public/caddy/stable
@@ -313,6 +336,10 @@ main() (
   if [[ $mode == 1 ]]; then
     apt-get update
     DEBIAN_FRONTEND=noninteractive apt-get install -y ca-certificates curl gpg
+    case "$ID:$VERSION_ID" in
+      debian:13) install_sury_repository trixie "$php_version" ;;
+      ubuntu:26.04) install_sury_repository resolute "$php_version" ;;
+    esac
     install_caddy_repository
     apt-get -o APT::Update::Error-Mode=any update
     DEBIAN_FRONTEND=noninteractive apt-get install -y composer caddy unzip \
