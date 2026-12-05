@@ -44,7 +44,7 @@ Authenticator apps are supported. To enable passkeys, set `WEB_AUTHN_ENABLED=tru
 
 ## Monitored domains
 
-On the first administrator sign-in, open Settings to choose a workspace source and prepare the domain inventory. For a registrar, upload the full portfolio as a UTF-8 CSV. Use one domain per line or a `domain` column in a CSV with headers. Commas, semicolons, and tabs are supported. Each successful import replaces the previous CSV inventory and activates it. Names are normalized to DNS format and duplicates are removed. The Domains tab displays the active inventory to approved users.
+On the first administrator sign-in, open Settings to choose a workspace source and prepare the domain inventory. For a registrar, upload the full portfolio as a UTF-8 CSV. Use one domain per line or a `domain` column in a CSV with headers. Commas, semicolons, and tabs are supported. Each successful import replaces the previous CSV inventory and activates it. Names are normalized to DNS format and duplicates are removed. Use **Settings → Inspect inventory** to verify imports or look up a monitored name. Feed matches appear in **Cases**.
 
 Registry CZDS and registrar JSON API are planned sources. Settings records the source choice and registry TLDs. Selecting a planned source preserves any previous CSV import so that it can be reactivated in Settings.
 
@@ -66,21 +66,35 @@ For CSV uploads up to 32 MiB on existing installations, set `upload_max_filesize
 
 ## Monitoring worker
 
-Install the latest stable Swoole release, version 6.3.0 or newer, for the PHP CLI used by Credena. On supported Sury installations the package is `php<VERSION>-swoole`. Confirm the CLI version with `php --ri swoole`. The web panel can run independently of the worker.
+The monitor uses the PHP CLI with Swoole 6.3 or newer and cURL for downloaded feeds. On supported Sury installations the packages are `php<VERSION>-swoole` and `php<VERSION>-curl`. Check the selected CLI binary with `php --ri swoole` and `php --ri curl`.
 
 1. Import the registrar inventory from **Settings** and upgrade the database if this is an existing installation.
 2. Configure one or more feeds below. Only configured feeds run.
-3. Run the monitor as the application user and check **Settings → Feeds**. Schedule the command at an interval that suits your inventory and feed agreement.
+3. Run the monitor as the application user and check **Settings → Feeds**. The command below uses PHP 8.4 as an example.
 
 ```sh
 sudo -u credena /usr/bin/php8.4 /opt/credena/bin/monitor.php
 ```
 
-For example, use the following in the `credena` user's crontab on a PHP 8.4 installation.
+### Schedule the monitoring cron
+
+The VPS installer creates `/etc/cron.d/credena-monitor` and enables `cron.service`. For an existing or manual deployment, install your versioned PHP CLI extensions and the `cron` package, then create or edit that file.
+
+```sh
+sudo apt install cron php8.4-swoole php8.4-curl
+sudo systemctl enable --now cron.service
+sudoedit /etc/cron.d/credena-monitor
+```
+
+Use this system crontab entry, substituting your installed PHP version and application path where needed.
 
 ```cron
-17 * * * * /usr/bin/php8.4 /opt/credena/bin/monitor.php
+17 * * * * credena umask 027; /usr/bin/php8.4 /opt/credena/bin/monitor.php >> /opt/credena/var/monitor.log 2>&1
 ```
+
+Ensure the file is owned by `root:root` with mode `0644` and ends with a newline. Keep one schedule for the worker. If you previously scheduled it in the `credena` user's crontab, remove that entry when adding the system cron file.
+
+Start with **hourly at minute 17**. Use `*/15` in the minute field for 15-minute URLhaus checks when your inventory, runtime and provider limits permit it. Each downloaded feed keeps its own refresh interval. Check **Settings → Feeds** for results or inspect `/opt/credena/var/monitor.log` for command output.
 
 `MONITOR_CONCURRENCY` controls the number of simultaneous lookups per feed, from 1 to 128 with a default of 16. A local lock prevents overlapping invocations. Runs report successful checks and failures; a partial or failed run exits nonzero. A repeated match updates its sighting in the existing case. Closed cases retain their status.
 

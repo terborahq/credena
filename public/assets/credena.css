@@ -72,12 +72,11 @@ body { min-width: 300px; }
 .brand:hover { color: var(--tblr-body-color); text-decoration: none; }
 .panel-top { min-height: 4.15rem; border-bottom: 1px solid var(--credena-divider); box-shadow: none; }
 .panel-nav { min-height: 3.15rem; padding: 0; box-shadow: 0 1px 0 var(--credena-divider); }
-.panel-nav-links { gap: .65rem; min-width: 0; max-width: 100%; }
+.panel-nav-links { gap: .45rem; }
 .panel-nav .panel-nav-links .nav-link {
   display: flex;
   align-items: center;
   gap: .44rem;
-  position: relative;
   min-height: 3.1rem;
   padding: .68rem .82rem;
   color: var(--tblr-secondary-color);
@@ -85,7 +84,9 @@ body { min-width: 300px; }
 }
 .panel-nav .panel-nav-links .nav-link .icon { width: 1.17rem; height: 1.17rem; }
 .panel-nav .panel-nav-links .nav-link.active, .panel-nav .panel-nav-links .nav-link:hover { color: var(--credena-accent); }
-.panel-nav .panel-nav-links .nav-link.active::after { content: ""; position: absolute; inset: auto .65rem 0; height: 3px; border-radius: 3px 3px 0 0; background: var(--credena-accent); }
+@media (min-width: 768px) {
+  .panel-nav .nav-link.active { box-shadow: inset 0 -3px 0 var(--credena-accent); }
+}
 .panel-footer { font-size: .8rem; color: var(--tblr-secondary-color); }
 .page-wrapper { min-width: 0; }
 .page-body { margin-top: 1.75rem; }
@@ -188,19 +189,15 @@ body { min-width: 300px; }
 summary { cursor: pointer; }
 @media (max-width: 767px) {
   .filters-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
-  .panel-nav-links { gap: .15rem; overflow-x: auto; }
-  .panel-nav .panel-nav-links .nav-link { padding-inline: .52rem; }
+  .panel-nav-links { width: 100%; padding-block: .4rem; gap: 0; }
+  .panel-nav .panel-nav-links .nav-link { width: 100%; justify-content: flex-start; min-height: 2.65rem; padding: .5rem .25rem; }
+  .panel-nav .panel-nav-links .dropdown-menu { margin-inline-start: 1.5rem; }
   .hero-grid { opacity: .55; left: 46%; }
 }
 @media (max-width: 425px) {
   .container-xl { --tblr-gutter-x: 1.25rem; }
-  .panel-nav .panel-nav-links .nav-link { font-size: .8rem; gap: .28rem; padding-inline: .36rem; min-height: 2.85rem; }
-  .panel-nav .panel-nav-links .nav-link .icon { width: 1rem; height: 1rem; }
   .metric-card .card-body { padding: .65rem; }
   .metric-card .metric-icon { width: 1.65rem; height: 1.65rem; }
   .case-tabs .nav-link { padding-inline: .5rem; font-size: .85rem; }
   .hero-grid { opacity: .36; }
-}
-@media (max-width: 359px) {
-  .panel-nav .panel-nav-links .nav-link .icon { display: none; }
 }
