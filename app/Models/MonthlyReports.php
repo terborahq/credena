@@ -67,15 +67,20 @@ final class MonthlyReports extends Store
 
     private function reportingTlds(Reports $reports, int $from, int $until): array
     {
-        $settings = (new Monitoring($this->pdo))->settings();
+        $monitoring = new Monitoring($this->pdo);
+        $settings = $monitoring->settings();
         $configured = explode(', ', $settings['registry_tlds'] ?? '');
+        if (($settings['source'] ?? null) === 'registry_axfr') {
+            foreach (explode(', ', $settings['axfr_zones']) as $zone) {
+                $configured[] = str_contains($zone, '.') ? substr($zone, strrpos($zone, '.') + 1) : $zone;
+            }
+        }
         $runTlds = $this->query("SELECT c.tld FROM monitoring_run_coverage c JOIN monitoring_runs r ON r.id = c.run_id
             WHERE r.finished_at >= ? AND r.finished_at < ?
             UNION SELECT scope_name FROM monitoring_runs WHERE finished_at >= ? AND finished_at < ?
                 AND scope_name <> 'workspace'", [$from, $until, $from, $until])->fetchAll(PDO::FETCH_COLUMN);
         $tlds = array_fill_keys([...$configured, ...$runTlds, ...$reports->periodCaseTlds($from, $until)], true);
-        $inventory = $this->query('SELECT d.domain FROM monitored_domains d JOIN monitoring_settings s ON s.id = 1 AND s.source = d.source');
-        while (($domain = $inventory->fetchColumn()) !== false) {
+        foreach ($monitoring->inventoryNames() as $domain) {
             $tlds[substr($domain, strrpos($domain, '.') + 1)] = true;
         }
         unset($tlds['']);

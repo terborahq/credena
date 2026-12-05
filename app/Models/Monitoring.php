@@ -13,6 +13,7 @@ final class Monitoring extends Store
         'registrar_csv' => 'CSV inventory',
         'registrar_api' => 'Registrar JSON API',
         'registry_czds' => 'Registry CZDS',
+        'registry_axfr' => 'AXFR zone access',
     ];
     public const PAGE_SIZE = 50;
     private const CSV_BATCH_SIZE = 100;
@@ -21,12 +22,14 @@ final class Monitoring extends Store
     public function settings(): ?array
     {
         try {
-            return $this->row("SELECT source, registry_tlds, revision,
+            return $this->row("SELECT CASE WHEN s.source IS NULL AND a.id IS NOT NULL THEN 'registry_axfr' ELSE s.source END AS source,
+                s.registry_tlds, s.revision, a.server_ip AS axfr_ip, a.zones AS axfr_zones,
+                a.fingerprint AS axfr_fingerprint, a.refreshed_at AS axfr_refreshed_at,
                 EXISTS (SELECT 1 FROM monitored_domains WHERE source = 'registrar_csv') AS csv_available
-                FROM monitoring_settings WHERE id = 1");
+                FROM monitoring_settings s LEFT JOIN monitoring_axfr a ON a.id = s.id WHERE s.id = 1");
         } catch (PDOException $error) {
             $missingTable = in_array($error->getCode(), ['42S02', '42P01'], true)
-                || ($error->getCode() === 'HY000' && str_contains($error->getMessage(), 'no such table: monitoring_settings'));
+                || ($error->getCode() === 'HY000' && preg_match('/no such table: monitoring_(settings|axfr)\b/', $error->getMessage()));
             if (!$missingTable) {
                 throw $error;
             }
@@ -36,7 +39,8 @@ final class Monitoring extends Store
 
     public function page(string $search, int $page): array
     {
-        $from = ' FROM monitored_domains d JOIN monitoring_settings s ON s.id = 1 AND s.source = d.source';
+        $source = $this->settings()['source'] ?? null;
+        $from = self::inventoryFrom($source);
         $where = $search === '' ? '' : ' WHERE d.domain LIKE ?';
         $params = $search === '' ? [] : ['%' . $search . '%'];
         $total = (int) $this->query('SELECT COUNT(*)' . $from . $where, $params)->fetchColumn();
@@ -44,25 +48,37 @@ final class Monitoring extends Store
         $page = min($page, $pages);
         $offset = ($page - 1) * self::PAGE_SIZE;
         $limit = self::PAGE_SIZE;
-        $details = ' LEFT JOIN monitored_domain_details m ON m.source = d.source AND m.domain = d.domain';
-        $domains = $this->rows('SELECT d.domain, m.tld, m.registrar_iana_id, m.status'
+        $axfr = $source === 'registry_axfr';
+        $details = $axfr ? '' : ' LEFT JOIN monitored_domain_details m ON m.source = d.source AND m.domain = d.domain';
+        $fields = $axfr ? 'd.tld, NULL AS registrar_iana_id, NULL AS status' : 'm.tld, m.registrar_iana_id, m.status';
+        $domains = $this->rows('SELECT d.domain, ' . $fields
             . $from . $details . $where . " ORDER BY d.domain LIMIT $limit OFFSET $offset", $params);
         return compact('domains', 'total', 'page', 'pages', 'offset');
     }
 
     public function inventoryBatch(int $revision, string $after, int $limit): array
     {
-        return $this->query('SELECT d.domain FROM monitored_domains d JOIN monitoring_settings s ON s.id = 1 AND s.source = d.source
+        return $this->query('SELECT d.domain' . $this->activeInventoryFrom() . '
             WHERE s.revision = ? AND d.domain > ? ORDER BY d.domain LIMIT ' . $limit, [$revision, $after])->fetchAll(PDO::FETCH_COLUMN);
+    }
+
+    public function inventoryNames(?int $revision = null): iterable
+    {
+        $where = $revision === null ? '' : ' WHERE s.revision = ?';
+        $statement = $this->query('SELECT d.domain' . $this->activeInventoryFrom() . $where . ' ORDER BY d.domain',
+            $revision === null ? [] : [$revision]);
+        while (($domain = $statement->fetchColumn()) !== false) {
+            yield $domain;
+        }
     }
 
     public function matchingDomains(int $revision, array $candidates): array
     {
         $matches = [];
+        $from = $this->activeInventoryFrom();
         foreach (array_chunk($candidates, 250) as $chunk) {
             $in = implode(',', array_fill(0, count($chunk), '?'));
-            $rows = $this->query("SELECT d.domain FROM monitored_domains d
-                JOIN monitoring_settings s ON s.id = 1 AND s.source = d.source
+            $rows = $this->query("SELECT d.domain $from
                 WHERE s.revision = ? AND d.domain IN ($in)", [$revision, ...$chunk])->fetchAll(PDO::FETCH_COLUMN);
             foreach ($rows as $domain) {
                 $matches[$domain] = true;
@@ -73,8 +89,7 @@ final class Monitoring extends Store
 
     public function inventoryCount(int $revision): int
     {
-        return (int) $this->query('SELECT COUNT(*) FROM monitored_domains d
-            JOIN monitoring_settings s ON s.id = 1 AND s.source = d.source WHERE s.revision = ?', [$revision])->fetchColumn();
+        return (int) $this->query('SELECT COUNT(*)' . $this->activeInventoryFrom() . ' WHERE s.revision = ?', [$revision])->fetchColumn();
     }
 
     public function inventoryScope(int $revision): ?string
@@ -84,8 +99,7 @@ final class Monitoring extends Store
             return null;
         }
         $tld = substr($first, strrpos($first, '.') + 1);
-        $anotherTld = $this->query('SELECT 1 FROM monitored_domains d
-            JOIN monitoring_settings s ON s.id = 1 AND s.source = d.source
+        $anotherTld = $this->query('SELECT 1' . $this->activeInventoryFrom() . '
             WHERE s.revision = ? AND d.domain NOT LIKE ? LIMIT 1', [$revision, '%.' . $tld])->fetchColumn();
         return $anotherTld === false ? $tld : 'workspace';
     }
@@ -126,6 +140,54 @@ final class Monitoring extends Store
             return;
         }
         $this->updateSettings('source = ?', [$source], $revision);
+    }
+
+    public function replaceAxfr(string $server, array $zones, array $domains, int $revision): int
+    {
+        sort($zones, SORT_STRING);
+        sort($domains, SORT_STRING);
+        $zones = implode(', ', $zones);
+        $fingerprint = hash('sha256', implode("\n", $domains));
+        return $this->transaction(function () use ($server, $zones, $domains, $revision, $fingerprint) {
+            // Lock the same settings row used by CSV imports and monitoring intake.
+            $this->query('UPDATE monitoring_settings SET revision = revision WHERE id = 1 AND revision = ?', [$revision]);
+            $settings = $this->settings();
+            if ($settings === null || (int) $settings['revision'] !== $revision) {
+                throw new InvalidArgumentException('Monitoring settings changed. Review the current settings and try again.');
+            }
+            if ($settings['axfr_fingerprint'] !== $fingerprint) {
+                $this->query('DELETE FROM monitoring_axfr_domains');
+                foreach (array_chunk($domains, self::CSV_BATCH_SIZE) as $batch) {
+                    $params = [];
+                    foreach ($batch as $domain) {
+                        array_push($params, $domain, substr($domain, strrpos($domain, '.') + 1));
+                    }
+                    $values = implode(',', array_fill(0, count($batch), '(?,?)'));
+                    $this->query("INSERT INTO monitoring_axfr_domains (domain, tld) VALUES $values", $params);
+                }
+            }
+            if ($settings['source'] !== 'registry_axfr' || $settings['axfr_fingerprint'] !== $fingerprint
+                || $settings['axfr_ip'] !== $server || $settings['axfr_zones'] !== $zones) {
+                // NULL with a saved AXFR configuration selects its inventory without changing legacy constraints.
+                $this->updateSettings('source = NULL', [], $revision);
+            }
+            $this->query('DELETE FROM monitoring_axfr WHERE id = 1');
+            $this->query('INSERT INTO monitoring_axfr (id, server_ip, zones, fingerprint, refreshed_at) VALUES (1, ?, ?, ?, ?)',
+                [$server, $zones, $fingerprint, time()]);
+            return count($domains);
+        });
+    }
+
+    private function activeInventoryFrom(): string
+    {
+        return self::inventoryFrom($this->settings()['source'] ?? null);
+    }
+
+    private static function inventoryFrom(?string $source): string
+    {
+        return $source === 'registry_axfr'
+            ? ' FROM monitoring_axfr_domains d JOIN monitoring_settings s ON s.id = 1 AND s.source IS NULL'
+            : ' FROM monitored_domains d JOIN monitoring_settings s ON s.id = 1 AND s.source = d.source';
     }
 
     public function mergeCsv(iterable $records, int $revision): int
