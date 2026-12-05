@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install from a complete Credena checkout on a Debian or Ubuntu systemd host.
+# Install Credena on a Debian or Ubuntu systemd host.
 set -Eeuo pipefail
 export LC_ALL=C
 
@@ -9,6 +9,23 @@ FPM_SOCKET=/run/php/credena.sock
 MONITOR_CRONTAB=/etc/cron.d/credena-monitor
 
 fail() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
+
+from_temporary_checkout() (
+  local work
+  work=$(mktemp -d)
+  trap 'rm -rf -- "$work"' EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  printf 'Fetching Credena from GitHub...\n'
+  if command -v git >/dev/null; then
+    git clone --quiet --depth 1 --branch main https://github.com/terborahq/credena.git "$work/credena"
+  else
+    mkdir -- "$work/credena"
+    curl -fsSL https://github.com/terborahq/credena/archive/refs/heads/main.tar.gz -o "$work/credena.tar.gz"
+    tar -xzf "$work/credena.tar.gz" --strip-components=1 -C "$work/credena"
+  fi
+  bash "$work/credena/deploy/install.sh"
+)
 
 ask() {
   local answer
@@ -379,7 +396,7 @@ show_admin_credentials() {
 main() (
   case "${1:-}" in
     -h|--help)
-      printf 'Usage: sudo bash deploy/install.sh\nRun from a complete Credena checkout. Install on a new VPS or reuse an existing Caddy and PHP-FPM setup.\n'
+      printf 'Usage: sudo bash install.sh\nInstalls Credena on a new VPS or alongside an existing Caddy and PHP-FPM setup. Fetches the source when run outside a checkout.\n'
       exit 0 ;;
   esac
   [[ $# == 0 ]] || fail 'Unknown arguments. Use --help.'
@@ -387,8 +404,14 @@ main() (
   # shellcheck disable=SC1091
   . /etc/os-release
   [[ $ID == debian || $ID == ubuntu ]] || fail 'This installer supports Debian and Ubuntu VPSs.'
-  source_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
-  [[ -f $source_dir/composer.lock && -f $source_dir/bin/install-db.php && -f $source_dir/bin/monitor.php ]] || fail 'Run from a complete Credena checkout.'
+  source_dir=''
+  if [[ -n ${BASH_SOURCE[0]:-} ]]; then
+    source_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
+  fi
+  if [[ -z $source_dir || ! -f $source_dir/composer.lock || ! -f $source_dir/bin/install-db.php || ! -f $source_dir/bin/monitor.php ]]; then
+    from_temporary_checkout
+    return
+  fi
   exec 9>/run/lock/credena-install.lock
   flock -n 9 || fail 'Another Credena installer is running.'
   [[ ! -e $APP_DIR && ! -L $APP_DIR && ! -e $FPM_SOCKET ]] || fail "An installation already exists at $APP_DIR or $FPM_SOCKET."
@@ -584,4 +607,4 @@ SQL
   printf 'Configure SMTP in %s/.env to enable registration and password reset emails.\n' "$APP_DIR"
 )
 
-if [[ ${BASH_SOURCE[0]} == "$0" ]]; then main "$@"; fi
+if [[ ${BASH_SOURCE[0]:-} == "$0" || -z ${BASH_SOURCE[0]:-} ]]; then main "$@"; fi

@@ -1,12 +1,12 @@
 # Install Credena on a VPS
 
-Clone Credena and run the installer from the checkout with an interactive terminal.
+Run the installer from an interactive terminal on the VPS.
 
 ```sh
-git clone https://github.com/terborahq/credena.git
-cd credena
-sudo bash deploy/install.sh
+sudo bash -o pipefail -c 'curl -fsSL https://raw.githubusercontent.com/terborahq/credena/main/deploy/install.sh | bash'
 ```
+
+The installer fetches Credena into a temporary directory and removes it when finished. It clones with Git when available and downloads the source archive otherwise. You can also run `sudo bash install.sh` if you already have the script.
 
 Use a dedicated DNS name such as `abuse.example.com`. Point its A and any AAAA records at the VPS and allow inbound TCP 80 and 443 for Caddy's public HTTPS. The installer leaves firewall settings to the VPS operator.
 
@@ -40,6 +40,26 @@ Choose the administrator’s sign-in email before confirming the installation, o
 Open `https://<hostname>/login` once Caddy has issued the certificate. Set the SMTP options in `/opt/credena/.env` for self-registration and password reset. Back up that file and your selected SQLite, MariaDB/MySQL, or PostgreSQL database.
 
 This installer is for a fresh Credena deployment. To retry an interrupted install where Caddy is already running and `/opt/credena` has yet to be created, choose **Reuse existing Caddy**. If service configuration fails after publishing `/opt/credena`, the installer reports the failed step, prints the admin credentials, and retains the application and its data for recovery. Check the installer output and the Caddy and PHP-FPM journals before resuming configuration.
+
+## Upgrade an installer-managed deployment
+
+Back up `/opt/credena/.env` and the database named there before upgrading. For a live SQLite database, use SQLite's online backup command or take it offline before copying the database files.
+
+Run the upgrader on the VPS.
+
+```sh
+sudo bash -o pipefail -c 'curl -fsSL https://raw.githubusercontent.com/terborahq/credena/main/deploy/upgrade.sh | bash'
+```
+
+The upgrader fetches the latest Credena source into a temporary directory and removes it when finished. You can also run `sudo bash upgrade.sh` if you already have the script.
+
+The script stages Composer dependencies before putting the panel into maintenance mode. It waits for the monitoring worker, updates the application files, and runs any pending migrations for the database in `.env`. For MariaDB/MySQL created by the installer, it uses local root socket administration so the runtime account keeps its limited permissions.
+
+The script reuses the PHP-FPM pool, Caddy site, and monitoring schedule. It preserves `.env` and runtime data in `var/`, including the default SQLite database, sessions, and monitoring data. The generated Twig cache is cleared. Expect a brief panel outage while the script reloads the installed PHP-FPM service and applies the migrations.
+
+The script prints the path to the previous application files on success. If deployment fails after entering maintenance, it attempts to restore those files. Applied database migrations remain in place. Review the failure and rerun the upgrade to finish any pending migrations.
+
+Add schema changes as new numbered SQL files in `database/migrations/`. Fresh installs and upgrades run them in filename order and record each successful file in `schema_migrations`. Use additive changes compatible with the previous release. MariaDB/MySQL can commit DDL before a whole migration completes, so write those migrations to resume safely after a failed statement.
 
 ## Monitoring cron
 
