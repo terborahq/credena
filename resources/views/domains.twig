@@ -1,10 +1,10 @@
 {% extends 'layouts/app.twig' %}
 {% set nav = 'domains' %}
-{% set pageTitle = 'Domains' %}
+{% set pageTitle = 'Domain inventory' %}
 {% import 'partials/icons.twig' as i %}
 {% block content %}
 <div class="page-heading">
-  <div><h1>Domains</h1><p>Browse the domain inventory configured for abuse monitoring.</p></div>
+  <div><h1>Domain inventory</h1><p>Inspect the active monitoring inventory and verify individual names.</p></div>
   <a class="btn btn-outline-primary" href="{{ route('settings') }}">{{ i.icon('settings') }} Monitoring settings</a>
 </div>
 {% if error %}<div class="alert alert-danger" role="alert">{{ error }}</div>{% endif %}

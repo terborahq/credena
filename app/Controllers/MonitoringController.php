@@ -103,7 +103,7 @@ final class MonitoringController extends Controller
             return $this->form($response->withStatus(422), $error->getMessage());
         }
         flash('success', number_format($count) . ' domains imported from the registrar CSV.');
-        return $response->withHeader('Location', route('domains'))->withStatus(303);
+        return $response->withHeader('Location', route('settings'))->withStatus(303);
     }
 
     private function form(Response $response, ?string $error = null, ?string $tlds = null): Response

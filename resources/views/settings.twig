@@ -8,7 +8,7 @@
     <h1>{{ auth.admin and settings is not null and settings.source is null ? 'Set up domain monitoring' : 'Settings' }}</h1>
     <p>Manage the domain inventory for this Credena workspace.</p>
   </div>
-  <a class="btn btn-outline-primary" href="{{ route('domains') }}">{{ i.icon('globe') }} View domains</a>
+  <a class="btn btn-outline-primary" href="{{ route('domains') }}">{{ i.icon('globe') }} Inspect inventory</a>
 </div>
 {% if error %}<div class="alert alert-danger" role="alert">{{ error }}</div>{% endif %}
 {% if settings is null %}

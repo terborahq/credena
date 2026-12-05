@@ -6,6 +6,7 @@ export LC_ALL=C
 APP_DIR=/opt/credena
 CADDYFILE=/etc/caddy/Caddyfile
 FPM_SOCKET=/run/php/credena.sock
+MONITOR_CRONTAB=/etc/cron.d/credena-monitor
 
 fail() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 
@@ -350,6 +351,27 @@ create_admin() {
   as_credena "$php_cli" -d memory_limit=256M "$stage/bin/create-admin-user.php" "$admin_email" admin <<< "$admin_password"
 }
 
+check_monitor_runtime() {
+  # shellcheck disable=SC2016
+  if ! php_has "$php_cli" curl ||
+    ! "$php_cli" -r '$version = phpversion("swoole"); exit($version !== false && version_compare($version, "6.3.0", ">=") ? 0 : 1);'; then
+    fail "Enable cURL and Swoole 6.3 or newer in $php_cli for the monitoring cron. See deploy/README.md."
+  fi
+}
+
+publish_monitor_cron() (
+  local staged
+  staged=$(mktemp -- "$(dirname -- "$MONITOR_CRONTAB")/.credena-monitor.XXXXXX")
+  trap 'rm -f -- "$staged"' EXIT
+  cat > "$staged" <<CRON
+# Credena DNS abuse monitoring (hourly)
+17 * * * * credena umask 027; $php_cli $APP_DIR/bin/monitor.php >> $APP_DIR/var/monitor.log 2>&1
+CRON
+  chown root:root "$staged"
+  chmod 0644 "$staged"
+  ln -T -- "$staged" "$MONITOR_CRONTAB" || fail "Could not publish $MONITOR_CRONTAB. Check whether a cron file already exists."
+)
+
 show_admin_credentials() {
   printf 'Administrator username: admin\nSign-in email: %s\nGenerated password: %s\n' "$admin_email" "$admin_password"
 }
@@ -366,10 +388,11 @@ main() (
   . /etc/os-release
   [[ $ID == debian || $ID == ubuntu ]] || fail 'This installer supports Debian and Ubuntu VPSs.'
   source_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
-  [[ -f $source_dir/composer.lock && -f $source_dir/bin/install-db.php ]] || fail 'Run from a complete Credena checkout.'
+  [[ -f $source_dir/composer.lock && -f $source_dir/bin/install-db.php && -f $source_dir/bin/monitor.php ]] || fail 'Run from a complete Credena checkout.'
   exec 9>/run/lock/credena-install.lock
   flock -n 9 || fail 'Another Credena installer is running.'
   [[ ! -e $APP_DIR && ! -L $APP_DIR && ! -e $FPM_SOCKET ]] || fail "An installation already exists at $APP_DIR or $FPM_SOCKET."
+  [[ ! -e $MONITOR_CRONTAB && ! -L $MONITOR_CRONTAB ]] || fail "The monitoring cron file already exists: $MONITOR_CRONTAB."
   if getent passwd credena >/dev/null || getent group credena >/dev/null; then
     fail 'The credena system user or group already exists.'
   fi
@@ -406,6 +429,8 @@ main() (
   php_cli=/usr/bin/php$php_version
   if [[ $mode == 2 ]]; then
     [[ -x $php_cli ]] || fail "Missing $php_cli."
+    check_monitor_runtime
+    systemctl cat cron.service >/dev/null 2>&1 || fail 'Install the cron package to schedule monitoring in alongside mode.'
     php_has "$php_cli" "pdo_$database" ||
       fail "Enable php$php_version-$database_extension in CLI and FPM before choosing $database_label."
     check_database
@@ -433,7 +458,7 @@ main() (
   [[ $admin_email == ?*@?* && $admin_email != *[[:space:]]* ]] ||
     fail 'Enter a valid email address for the admin account.'
 
-  printf '\nCredena: https://%s\nInstall path: %s\nPHP: %s (dedicated pool)\nDatabase: %s\nDNS and inbound TCP ports 80/443 must already reach this VPS.\n' \
+  printf '\nCredena: https://%s\nInstall path: %s\nPHP: %s (dedicated pool)\nDatabase: %s\nMonitoring: hourly at minute 17\nDNS and inbound TCP ports 80/443 must already reach this VPS.\n' \
     "$panel_host" "$APP_DIR" "$php_version" "$database_label" >&3
   answer=$(ask 'Install Credena now? (y/N)' 'N') || fail 'Could not read confirmation.'
   [[ ${answer,,} == y || ${answer,,} == yes ]] || fail 'Installation cancelled.'
@@ -449,9 +474,12 @@ main() (
     esac
     install_caddy_repository
     apt-get -o APT::Update::Error-Mode=any update
-    DEBIAN_FRONTEND=noninteractive apt-get install -y composer caddy unzip fonts-dejavu-core \
+    DEBIAN_FRONTEND=noninteractive apt-get install -y composer caddy cron unzip fonts-dejavu-core \
       "php$php_version-cli" "php$php_version-fpm" "php$php_version-intl" "php$php_version-mbstring" \
-      "php$php_version-$database_extension" "php$php_version-xml" "${database_packages[@]}"
+      "php$php_version-$database_extension" "php$php_version-xml" "php$php_version-curl" "php$php_version-swoole" \
+      "${database_packages[@]}"
+    phpdismod -v "$php_version" -s fpm swoole
+    check_monitor_runtime
     if [[ -n $database_service ]]; then
       systemctl enable --now "$database_service"
     fi
@@ -545,6 +573,12 @@ SQL
     if ! systemctl is-active --quiet caddy.service; then caddy_action=start; fi
   fi
   publish_caddy "$panel_host" "$caddy_action" "${bind_ips[@]}"
+
+  install_phase='scheduling monitoring'
+  printf 'Scheduling hourly monitoring as the credena user...\n'
+  systemctl enable --now cron.service
+  publish_monitor_cron
+  printf 'Monitoring schedule: %s (configure sources in Settings and %s/.env)\n' "$MONITOR_CRONTAB" "$APP_DIR"
   printf '\nCredena configured at https://%s/login\nApp and environment: %s\n' "$panel_host" "$APP_DIR"
   show_admin_credentials
   printf 'Configure SMTP in %s/.env to enable registration and password reset emails.\n' "$APP_DIR"

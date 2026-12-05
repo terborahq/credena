@@ -5,6 +5,10 @@
 <div class="page">
   <header class="navbar navbar-expand-md panel-top">
     <div class="container-xl">
+      <button class="navbar-toggler me-2" type="button" data-bs-toggle="collapse" data-bs-target="#main-navigation"
+              aria-controls="main-navigation" aria-expanded="false" aria-label="Toggle main navigation">
+        <span class="navbar-toggler-icon"></span>
+      </button>
       <a class="navbar-brand brand" href="{{ route('home') }}"><img src="{{ logoPath }}" alt="" width="36" height="36"> Credena</a>
       <div class="navbar-nav flex-row align-items-center ms-auto gap-2 gap-sm-3">
         <form method="post" action="{{ route('theme') }}">
@@ -12,17 +16,6 @@
           <input type="hidden" name="next" value="{{ nav|default('home') }}">
           <button type="submit" class="btn btn-icon btn-ghost-secondary" title="Switch color theme" aria-label="Switch color theme">{{ i.icon(screen_mode == 'dark' ? 'sun' : 'moon') }}</button>
         </form>
-        <div class="nav-item dropdown">
-          <button type="button" class="btn {{ nav in ['settings', 'feeds', 'users'] ? 'btn-outline-primary' : 'btn-ghost-secondary' }} gap-1"
-                  data-bs-toggle="dropdown" aria-label="Settings menu" aria-expanded="false">
-            {{ i.icon('settings') }}<span class="d-none d-sm-inline">Settings</span>
-          </button>
-          <div class="dropdown-menu dropdown-menu-end dropdown-menu-arrow">
-            <a class="dropdown-item {{ nav == 'settings' ? 'active' }}" href="{{ route('settings') }}">{{ i.icon('settings','icon dropdown-item-icon') }} Settings</a>
-            <a class="dropdown-item {{ nav == 'feeds' ? 'active' }}" href="{{ route('feeds') }}">{{ i.icon('signal','icon dropdown-item-icon') }} Feeds</a>
-            {% if auth.admin %}<a class="dropdown-item {{ nav == 'users' ? 'active' }}" href="{{ route('users') }}">{{ i.icon('users','icon dropdown-item-icon') }} Users</a>{% endif %}
-          </div>
-        </div>
         <div class="nav-item dropdown">
           <a href="#" class="nav-link d-flex lh-1 text-reset p-0" data-bs-toggle="dropdown" aria-label="Account menu" aria-expanded="false">
             <span class="avatar avatar-sm bg-teal-lt text-teal">{{ auth.username|slice(0,2)|upper }}</span>
@@ -36,15 +29,30 @@
       </div>
     </div>
   </header>
-  <header class="navbar navbar-expand panel-nav">
-    <div class="container-xl">
-      <nav class="navbar-nav flex-row panel-nav-links" aria-label="Main menu">
-        {% for key,label in {home:'Dashboard',domains:'Domains',cases:'Cases',reports:'Reports',statistics:'Statistics'} %}
-          <a class="nav-link {{ nav == key ? 'active' }}" {% if nav == key %}aria-current="page"{% endif %} href="{{ route(key) }}">{{ i.icon({home:'dashboard',domains:'globe'}[key]|default(key)) }}<span>{{ label }}</span></a>
-        {% endfor %}
+  <div class="navbar-expand-md">
+    <div class="collapse navbar-collapse" id="main-navigation">
+      <nav class="navbar panel-nav" aria-label="Main menu">
+        <div class="container-xl">
+          <ul class="navbar-nav panel-nav-links">
+            {% for key,label in {home:'Dashboard',cases:'Cases',reports:'Reports',statistics:'Statistics'} %}
+            <li class="nav-item">
+              <a class="nav-link {{ nav == key ? 'active' }}" {% if nav == key %}aria-current="page"{% endif %} href="{{ route(key) }}">{{ i.icon(key == 'home' ? 'dashboard' : key) }}<span>{{ label }}</span></a>
+            </li>
+            {% endfor %}
+            <li class="nav-item dropdown">
+              <button type="button" class="nav-link dropdown-toggle {{ nav in ['settings', 'domains', 'feeds', 'users'] ? 'active' }}"
+                      data-bs-toggle="dropdown" aria-expanded="false">{{ i.icon('settings') }}<span>Settings</span></button>
+              <div class="dropdown-menu">
+                <a class="dropdown-item {{ nav == 'settings' ? 'active' }}" {% if nav == 'settings' %}aria-current="page"{% endif %} href="{{ route('settings') }}">{{ i.icon('settings','icon dropdown-item-icon') }} Settings</a>
+                <a class="dropdown-item {{ nav == 'feeds' ? 'active' }}" {% if nav == 'feeds' %}aria-current="page"{% endif %} href="{{ route('feeds') }}">{{ i.icon('signal','icon dropdown-item-icon') }} Feeds</a>
+                {% if auth.admin %}<a class="dropdown-item {{ nav == 'users' ? 'active' }}" {% if nav == 'users' %}aria-current="page"{% endif %} href="{{ route('users') }}">{{ i.icon('users','icon dropdown-item-icon') }} Users</a>{% endif %}
+              </div>
+            </li>
+          </ul>
+        </div>
       </nav>
     </div>
-  </header>
+  </div>
   <div class="page-wrapper">
     <main class="page-body">
       <div class="container-xl">

@@ -12,8 +12,8 @@ Use a dedicated DNS name such as `abuse.example.com`. Point its A and any AAAA r
 
 | Mode | Prerequisites and behavior |
 | --- | --- |
-| New VPS | Debian 13, Ubuntu 24.04 or Ubuntu 26.04 with systemd. Installs the latest stable Caddy package from [Caddy’s official APT repository](https://caddyserver.com/docs/install#debian-ubuntu-raspbian), Composer from the OS repositories, the PHP packages and database server for the selected backend, and DejaVu Sans for PDF reports. |
-| Alongside Namingo Registrar | Debian or Ubuntu with the existing Caddy service using `/etc/caddy/Caddyfile`, Composer 2, and an active PHP-FPM 8.4 or newer service in the PHP 8 series. Choose a running PHP version at the prompt. The selected database backend and PHP extension must already be available. |
+| New VPS | Debian 13, Ubuntu 24.04 or Ubuntu 26.04 with systemd. Installs the latest stable Caddy package from [Caddy’s official APT repository](https://caddyserver.com/docs/install#debian-ubuntu-raspbian), Composer from the OS repositories, the PHP packages and database server for the selected backend, DejaVu Sans for PDF reports, and the cron package with PHP CLI cURL and Swoole. |
+| Alongside Namingo Registrar | Debian or Ubuntu with the existing Caddy service using `/etc/caddy/Caddyfile`, Composer 2, and an active PHP-FPM 8.4 or newer service in the PHP 8 series. Choose a running PHP version at the prompt. The selected database backend and PHP extension must already be available. Install the `cron` package and enable cURL and Swoole 6.3 or newer in the selected PHP CLI. |
 
 New VPS mode uses the same [signed Sury PHP archive](https://packages.sury.org/) for all three supported distributions, each with its own suite.
 
@@ -40,6 +40,10 @@ Choose the administrator’s sign-in email before confirming the installation, o
 Open `https://<hostname>/login` once Caddy has issued the certificate. Set the SMTP options in `/opt/credena/.env` for self-registration and password reset. Back up that file and your selected SQLite, MariaDB/MySQL, or PostgreSQL database.
 
 This installer is for a fresh Credena deployment. To retry an interrupted install where Caddy is already running and `/opt/credena` has yet to be created, choose **Reuse existing Caddy**. If service configuration fails after publishing `/opt/credena`, the installer reports the failed step, prints the admin credentials, and retains the application and its data for recovery. Check the installer output and the Caddy and PHP-FPM journals before resuming configuration.
+
+## Monitoring cron
+
+Both modes enable `cron.service` and create `/etc/cron.d/credena-monitor`. The job runs hourly at minute 17 as the `credena` user and writes to `/opt/credena/var/monitor.log`. Import the monitored inventory in **Settings** and configure the feeds in `/opt/credena/.env` to begin checks. The [monitoring setup instructions](../README.md#schedule-the-monitoring-cron) cover existing installations and schedule changes.
 
 ## Manual Caddy configuration
 
