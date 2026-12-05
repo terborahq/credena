@@ -61,6 +61,19 @@ The script prints the path to the previous application files on success. If depl
 
 Add schema changes as new numbered SQL files in `database/migrations/`. Fresh installs and upgrades run them in filename order and record each successful file in `schema_migrations`. Use additive changes compatible with the previous release. MariaDB/MySQL can commit DDL before a whole migration completes, so write those migrations to resume safely after a failed statement.
 
+## Large CSV uploads
+
+The installer sets a 512 MiB upload limit and the upgrader updates the previous installer defaults. For a customized pool or manual deployment, apply these settings in the Credena PHP-FPM pool and reload PHP-FPM.
+
+```ini
+php_admin_value[upload_max_filesize] = 512M
+php_admin_value[post_max_size] = 520M
+php_admin_value[max_input_time] = 600
+php_value[memory_limit] = 256M
+```
+
+Use `php_value` for the pool's default memory limit so the import handler can raise its own limit to 2 GiB. Credena reads the uploaded file in batches. Allow temporary upload space on the server and configure any reverse-proxy body limit to allow the multipart request.
+
 ## Monitoring cron
 
 Both modes enable `cron.service` and create `/etc/cron.d/credena-monitor`. The job runs hourly at minute 17 as the `credena` user and writes to `/opt/credena/var/monitor.log`. Import the monitored inventory in **Settings** and configure the feeds in `/opt/credena/.env` to begin checks. The [monitoring setup instructions](../README.md#schedule-the-monitoring-cron) cover existing installations and schedule changes.
