@@ -1,0 +1,102 @@
+{% extends 'layouts/app.twig' %}
+{% set nav = 'reports' %}
+{% set pageTitle = 'Audit archive' %}
+{% import 'partials/icons.twig' as i %}
+{% block content %}
+<div class="page-heading">
+  <div><h1>Audit archive</h1><p>Issued reports for each TLD and UTC reporting period.</p></div>
+  <a class="btn btn-outline-primary" href="{{ route(issue is defined ? 'reports.archive' : 'reports') }}">{{ issue is defined ? 'All archived reports' : 'Live reports' }}</a>
+</div>
+{% if error %}<div class="alert alert-danger" role="alert">{{ error }}</div>{% endif %}
+{% if issue is defined %}
+<div class="row row-cards">
+  <div class="col-lg-8">
+    <section class="card">
+      <div class="card-header d-flex justify-content-between gap-2">
+        <h2 class="card-title">.{{ issue.tld }} · {{ issue.period_from|date('Y-m-d', 'UTC') }} through {{ (issue.period_until - 1)|date('Y-m-d', 'UTC') }}</h2>
+        <span class="badge bg-primary-lt">Version {{ issue.version }}</span>
+      </div>
+      <div class="card-body">
+        <dl class="pair-list">
+          <dt>Issued</dt><dd>{{ issue.issued_at|date('Y-m-d H:i:s', 'UTC') }} UTC by {{ issue.issuer }}</dd>
+          <dt>Archive ID</dt><dd class="font-monospace">{{ issue.id }}</dd>
+          <dt>Unique findings</dt><dd>{{ issue.finding_count|number_format }}</dd>
+          <dt>Sighting records</dt><dd>{{ issue.sighting_count|number_format }}</dd>
+          <dt>Run observations</dt><dd>{{ issue.observation_count|number_format }}</dd>
+          {% if issue.supersedes_id %}
+          <dt>Previous version</dt><dd><a href="{{ route('reports.archive.show', {id:issue.supersedes_id}) }}">Version {{ issue.version - 1 }}</a></dd>
+          <dt>Correction reason</dt><dd>{{ issue.correction_reason }}</dd>
+          {% endif %}
+          {% if successor %}
+          <dt>Next version</dt><dd><a href="{{ route('reports.archive.show', {id:successor.id}) }}">Version {{ successor.version }}</a></dd>
+          {% endif %}
+        </dl>
+        <details class="mt-3">
+          <summary>SHA-256 checksums</summary>
+          <dl class="pair-list mt-2"><dt>PDF</dt><dd class="font-monospace">{{ issue.pdf_sha256 }}</dd><dt>CSV</dt><dd class="font-monospace">{{ issue.csv_sha256 }}</dd></dl>
+        </details>
+      </div>
+      <div class="card-footer btn-list">
+        <a class="btn btn-primary" href="{{ route('reports.archive.download', {id:issue.id, format:'pdf'}) }}">{{ i.icon('download') }} Download PDF</a>
+        <a class="btn btn-outline-primary" href="{{ route('reports.archive.download', {id:issue.id, format:'csv'}) }}">Download CSV</a>
+      </div>
+    </section>
+  </div>
+  {% if auth.admin and not successor %}
+  <div class="col-lg-4"><form class="card" method="post" action="{{ route('reports.archive.correct', {id:issue.id}) }}">
+    {{ csrf.field|raw }}
+    <div class="card-header"><h2 class="card-title">Issue a correction</h2></div>
+    <div class="card-body">
+      <p class="text-secondary">Issue version {{ issue.version + 1 }} using the latest records for this period. Both versions stay available.</p>
+      <label class="form-label" for="archive-reason">Correction reason</label>
+      <textarea class="form-control" id="archive-reason" name="reason" rows="3" maxlength="500" required></textarea>
+    </div>
+    <div class="card-footer"><button class="btn btn-primary" type="submit">Issue corrected version</button></div>
+  </form></div>
+  {% endif %}
+</div>
+{% else %}
+{% if auth.admin %}
+<form class="card mb-4" method="post" action="{{ route('reports.archive.issue') }}">
+  {{ csrf.field|raw }}
+  <div class="card-header"><h2 class="card-title">Issue a period report</h2></div>
+  <div class="card-body">
+    <div class="row g-3">
+      <div class="col-sm-4"><label class="form-label" for="archive-tld">TLD</label><input class="form-control" id="archive-tld" name="tld" maxlength="64" placeholder="example" required></div>
+      <div class="col-sm-4"><label class="form-label" for="archive-from">From (UTC)</label><input class="form-control" id="archive-from" name="from" type="date" value="{{ from }}" required></div>
+      <div class="col-sm-4"><label class="form-label" for="archive-through">Through (UTC)</label><input class="form-control" id="archive-through" name="through" type="date" value="{{ through }}" required></div>
+    </div>
+    <p class="form-hint mb-0">Save both files even when the period has zero findings. Choosing an existing period opens its latest version.</p>
+  </div>
+  <div class="card-footer"><button class="btn btn-primary" type="submit">Issue PDF and CSV</button></div>
+</form>
+{% endif %}
+<section class="card">
+  <div class="card-header"><h2 class="card-title">Issued versions</h2></div>
+  {% if issues %}
+  <div class="table-responsive">
+    <table class="table card-table table-vcenter">
+      <thead><tr><th scope="col">TLD</th><th scope="col">UTC period</th><th scope="col">Version</th><th scope="col">Findings</th><th scope="col">Issued (UTC)</th><th scope="col">Downloads</th></tr></thead>
+      <tbody>{% for row in issues %}
+        <tr>
+          <th scope="row">.{{ row.tld }}</th>
+          <td><a href="{{ route('reports.archive.show', {id:row.id}) }}">{{ row.period_from|date('Y-m-d', 'UTC') }} – {{ (row.period_until - 1)|date('Y-m-d', 'UTC') }}</a></td>
+          <td>{{ row.version }}</td><td>{{ row.finding_count|number_format }}</td><td>{{ row.issued_at|date('Y-m-d H:i', 'UTC') }}</td>
+          <td class="text-nowrap"><a href="{{ route('reports.archive.download', {id:row.id, format:'pdf'}) }}">PDF</a><a class="ms-3" href="{{ route('reports.archive.download', {id:row.id, format:'csv'}) }}">CSV</a></td>
+        </tr>
+      {% endfor %}</tbody>
+    </table>
+  </div>
+  {% if pages > 1 %}
+  <div class="card-footer btn-list" aria-label="Archive pages">
+    {% if page > 1 %}<a class="btn btn-outline-secondary btn-sm" rel="prev" href="{{ route('reports.archive', {}, {page:page - 1}) }}">Previous</a>{% endif %}
+    <span class="text-secondary">Page {{ page }} of {{ pages }}</span>
+    {% if page < pages %}<a class="btn btn-outline-secondary btn-sm" rel="next" href="{{ route('reports.archive', {}, {page:page + 1}) }}">Next</a>{% endif %}
+  </div>
+  {% endif %}
+  {% else %}
+  <div class="card-body text-secondary">No reports have been issued yet.</div>
+  {% endif %}
+</section>
+{% endif %}
+{% endblock %}

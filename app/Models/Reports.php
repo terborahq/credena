@@ -4,19 +4,21 @@ namespace App\Models;
 
 final class Reports extends Store
 {
-    public function collect(?int $from, ?int $until, string $tld, array $domains, string $status, ?int $assignee): array
+    public function collect(?int $from, ?int $until, string $tld, array $domains, string $status, ?int $assignee, bool $audit = false): array
     {
         $filters = [];
         $params = [];
         if ($from === null) {
             $filters[] = "c.status IN ('open','pending')";
         } else {
+            $sightingWindow = $audit ? self::AUDIT_WINDOW : 'f.first_seen_at < ? AND (f.last_seen_at >= ? OR f.cleared_at >= ?)';
             $filters[] = "(c.discovered_at >= ? AND c.discovered_at < ?
                 OR EXISTS (SELECT 1 FROM case_events e WHERE e.case_id = c.id AND e.event_type = 'action'
                     AND (e.domain_id IS NULL OR e.domain_id = d.id) AND e.occurred_at >= ? AND e.occurred_at < ?)
                 OR EXISTS (SELECT 1 FROM domain_detections f WHERE f.case_domain_id = d.id
-                    AND f.first_seen_at < ? AND (f.last_seen_at >= ? OR f.cleared_at >= ?)))";
-            $params = [$from, $until, $from, $until, $until, $from, $from];
+                    AND ($sightingWindow)))";
+            $dates = $audit ? array_merge(...array_fill(0, 4, [$from, $until])) : [$until, $from, $from];
+            $params = [$from, $until, $from, $until, ...$dates];
         }
         if ($status !== '') {
             $filters[] = 'c.status = ?';
@@ -67,12 +69,22 @@ final class Reports extends Store
 
         foreach (array_chunk(array_keys($domainIds), 200) as $ids) {
             $in = self::placeholders($ids);
-            $sightings = $this->rows("SELECT d.case_domain_id, d.source_name, d.source_reference, d.first_seen_at, d.last_seen_at, d.cleared_at, e.observed_url
-                FROM domain_detections d LEFT JOIN monitoring_evidence e ON e.detection_id = d.id WHERE d.case_domain_id IN ($in)"
-                . ($from === null ? '' : ' AND first_seen_at < ? AND (last_seen_at >= ? OR cleared_at >= ?)')
-                . ' ORDER BY d.first_seen_at, d.id', $from === null ? $ids : [...$ids, $until, $from, $from]);
+            $sightings = $this->rows("SELECT f.id, f.case_domain_id, f.source_name, f.source_reference, f.first_seen_at, f.last_seen_at,
+                f.cleared_at, e.observed_url, r.run_key
+                FROM domain_detections f LEFT JOIN monitoring_evidence e ON e.detection_id = f.id
+                LEFT JOIN monitoring_runs r ON r.id = f.run_id WHERE f.case_domain_id IN ($in)"
+                . ($from === null ? '' : " AND ($sightingWindow)")
+                . ' ORDER BY f.first_seen_at, f.id', $from === null ? $ids : [...$ids, ...$dates]);
+            $observations = $audit ? $this->observations($in, $ids, $from, $until) : [];
             foreach ($sightings as $row) {
                 $domainId = $row['case_domain_id'];
+                if ($audit) {
+                    $row['observations'] = $observations[$row['id']] ?? [];
+                    $row['seen_in_period'] = $row['observations'] !== [] || self::inPeriod($row['first_seen_at'], $from, $until)
+                        || self::inPeriod($row['last_seen_at'], $from, $until);
+                    $row['legacy_run_key'] = $row['observations'] === [] && self::inPeriod($row['last_seen_at'], $from, $until)
+                        ? $row['run_key'] : null;
+                }
                 $cases[$domainIds[$domainId]]['domains'][$domainId]['sightings'][] = $row;
             }
 
@@ -90,7 +102,7 @@ final class Reports extends Store
 
         $actionsByType = $actionOutcomes = [];
         foreach (array_chunk(array_keys($cases), 200) as $ids) {
-            $actions = $this->rows("SELECT case_id, domain_id, action_type, outcome, detail, occurred_at
+            $actions = $this->rows("SELECT id, case_id, domain_id, action_type, outcome, detail, occurred_at
                 FROM case_events WHERE event_type = 'action' AND case_id IN (" . self::placeholders($ids) . ')'
                 . ($from === null ? '' : ' AND occurred_at >= ? AND occurred_at < ?')
                 . ' ORDER BY occurred_at, id', $from === null ? $ids : [...$ids, $from, $until]);
@@ -113,9 +125,64 @@ final class Reports extends Store
             ? (new Statistics($this->pdo))->monitoringCoverage($from, $until, $tld)
             : null;
         arsort($actionsByType);
-        return compact('cases', 'statuses', 'categories', 'months', 'coverage', 'actionsByType', 'actionOutcomes') + [
+        $report = compact('cases', 'statuses', 'categories', 'months', 'coverage', 'actionsByType', 'actionOutcomes') + [
             'actionCount' => array_sum($actionsByType), 'domainCount' => count($domainNames),
         ];
+        return $audit ? $report + $this->auditSummary($cases, $from, $until, $tld) : $report;
+    }
+
+    private const AUDIT_WINDOW = '(f.first_seen_at >= ? AND f.first_seen_at < ?)
+        OR (f.last_seen_at >= ? AND f.last_seen_at < ?)
+        OR (f.cleared_at >= ? AND f.cleared_at < ?)
+        OR EXISTS (SELECT 1 FROM monitoring_observations o
+            WHERE o.detection_id = f.id AND o.observed_at >= ? AND o.observed_at < ?)';
+
+    private function observations(string $placeholders, array $ids, int $from, int $until): array
+    {
+        $byDetection = [];
+        $rows = $this->query("SELECT o.detection_id, o.observed_at, r.run_key, r.status
+            FROM monitoring_observations o JOIN domain_detections f ON f.id = o.detection_id
+            JOIN monitoring_runs r ON r.id = o.run_id
+            WHERE f.case_domain_id IN ($placeholders) AND o.observed_at >= ? AND o.observed_at < ?
+            ORDER BY o.observed_at, o.run_id", [...$ids, $from, $until]);
+        while ($row = $rows->fetch()) {
+            $byDetection[$row['detection_id']][] = $row;
+        }
+        return $byDetection;
+    }
+
+    private function auditSummary(array $cases, int $from, int $until, string $tld): array
+    {
+        $findings = [];
+        $sightingCount = $observationCount = 0;
+        foreach ($cases as $case) {
+            foreach ($case['domains'] as $domain) {
+                $seen = self::inPeriod($case['discovered_at'], $from, $until);
+                foreach ($domain['sightings'] as $sighting) {
+                    $seen = $seen || $sighting['seen_in_period'];
+                    $sightingCount += (int) $sighting['seen_in_period'];
+                    $observationCount += count($sighting['observations']);
+                }
+                if ($seen) {
+                    $key = $domain['domain'] . '/' . $case['category'];
+                    $findings[$key] ??= ['domain' => $domain['domain'], 'category' => $case['category'], 'cases' => []];
+                    $findings[$key]['cases'][] = $case['reference'];
+                }
+            }
+        }
+        $runs = $this->rows('SELECT r.run_key, r.source_name, r.started_at, r.finished_at, r.status,
+            COALESCE(c.reviewed, r.domains_reviewed) AS reviewed, COALESCE(c.failed, r.domains_failed) AS failed
+            FROM monitoring_runs r LEFT JOIN monitoring_run_coverage c ON c.run_id = r.id AND c.tld = ?
+            WHERE r.finished_at >= ? AND r.finished_at < ? AND (c.tld IS NOT NULL
+                OR (r.scope_name = ? AND NOT EXISTS (SELECT 1 FROM monitoring_run_coverage x WHERE x.run_id = r.id)))
+            ORDER BY r.finished_at, r.id', [$tld, $from, $until, $tld]);
+        ksort($findings);
+        return compact('findings', 'sightingCount', 'observationCount', 'runs');
+    }
+
+    private static function inPeriod(int|string $timestamp, int $from, int $until): bool
+    {
+        return (int) $timestamp >= $from && (int) $timestamp < $until;
     }
 
     private static function placeholders(array $values): string

@@ -187,6 +187,7 @@ final class CaseStore extends Store
                 ], $comment !== null ? "$feedName\n$comment" : null);
                 $this->query('INSERT INTO monitoring_evidence (observation_key, detection_id, observed_url) VALUES (?, ?, ?)',
                     [$observationKey, $detectionId, $sighting->url]);
+                $this->recordRunObservation($runId, $detectionId, $seenAt);
                 $this->touch($caseId);
                 return $caseId;
             }
@@ -199,6 +200,7 @@ final class CaseStore extends Store
                     $this->touch($caseId);
                 }
             }
+            $this->recordRunObservation($runId, (int) $existing['id'], $seenAt);
             return $caseId;
         });
         if ($caseId === false) {
@@ -206,6 +208,15 @@ final class CaseStore extends Store
         }
         $this->captureEvidence($caseId, [$domain]);
         return true;
+    }
+
+    private function recordRunObservation(int $runId, int $detectionId, int $seenAt): void
+    {
+        $conflict = $this->pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql'
+            ? ' ON DUPLICATE KEY UPDATE observed_at = monitoring_observations.observed_at'
+            : ' ON CONFLICT (run_id, detection_id) DO NOTHING';
+        $this->query('INSERT INTO monitoring_observations (run_id, detection_id, observed_at) VALUES (?, ?, ?)' . $conflict,
+            [$runId, $detectionId, $seenAt]);
     }
 
     public function clearAbsentMonitoringSightings(int $revision, string $feedKey, string $runKey, string $domain, int $checkedAt): bool
