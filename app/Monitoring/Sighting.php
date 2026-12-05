@@ -12,6 +12,7 @@ final readonly class Sighting
         public string $category,
         public ?string $url = null,
         public ?string $note = null,
+        public bool $commentOnCase = false,
     ) {
         Input::choice($category, Catalog::CATEGORIES, 'threat category');
         if ($url !== null && !self::validUrl($url)) {

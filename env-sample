@@ -43,3 +43,6 @@ OPENPHISH_COMMUNITY_ENABLED=false
 URLHAUS_AUTH_KEY=
 PHISHTANK_APP_KEY=
 PHISHTANK_USERNAME=
+
+# NetAPI's public compromised-domain feed, with evidence.
+NETAPI_ENABLED=false

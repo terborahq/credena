@@ -96,7 +96,7 @@ final class CaseStore extends Store
         }
         $snapshots = $this->rows('SELECT s.*, u.username FROM domain_snapshots s LEFT JOIN users u ON u.id = s.captured_by
             WHERE s.case_domain_id = ? ORDER BY s.captured_at DESC, s.id DESC', [$domainId]);
-        $detections = $this->rows('SELECT n.*, r.run_key, e.observed_url FROM domain_detections n
+        $detections = $this->rows('SELECT n.*, r.run_key, e.observed_url, e.detection_id AS automated_detection_id FROM domain_detections n
             LEFT JOIN monitoring_runs r ON r.id = n.run_id LEFT JOIN monitoring_evidence e ON e.detection_id = n.id
             WHERE n.case_domain_id = ? ORDER BY n.first_seen_at DESC, n.id DESC', [$domainId]);
         return compact('domain', 'snapshots', 'detections');
@@ -157,23 +157,25 @@ final class CaseStore extends Store
                 return false;
             }
 
+            $comment = $sighting->commentOnCase ? $sighting->note : null;
             $case = $this->row('SELECT id FROM abuse_cases WHERE intake_key = ?', [$caseKey]);
             if ($case === null) {
                 $case = $this->insertCase([
                     'category' => $sighting->category, 'priority' => 'normal',
-                    'note' => "Reported by $feedName.", 'discovered_at' => $seenAt,
+                    'note' => "Reported by $feedName." . ($comment !== null ? "\n\n$comment" : ''),
+                    'discovered_at' => $seenAt,
                 ], [$domain], null, 'monitoring', $caseKey);
             }
             $caseId = (int) $case['id'];
             $this->query('UPDATE abuse_cases SET updated_at = updated_at WHERE id = ?', [$caseId]);
-            $existing = $this->row('SELECT d.id, d.case_domain_id, d.last_seen_at, d.cleared_at FROM monitoring_evidence e
+            $existing = $this->row('SELECT d.id, d.case_domain_id, d.last_seen_at, d.cleared_at, d.note FROM monitoring_evidence e
                 JOIN domain_detections d ON d.id = e.detection_id WHERE e.observation_key = ?', [$observationKey]);
             if ($existing === null) {
                 $domainId = (int) $this->query('SELECT id FROM case_domains WHERE case_id = ? AND domain = ?', [$caseId, $domain])->fetchColumn();
                 $detectionId = $this->insertDetection($caseId, $domainId, null, [
                     'run_id' => $runId, 'source_name' => $feedName, 'source_reference' => $reference,
                     'first_seen_at' => $seenAt, 'last_seen_at' => $seenAt, 'note' => $sighting->note,
-                ]);
+                ], $comment !== null ? "$feedName\n$comment" : null);
                 $this->query('INSERT INTO monitoring_evidence (observation_key, detection_id, observed_url) VALUES (?, ?, ?)',
                     [$observationKey, $detectionId, $sighting->url]);
                 $this->touch($caseId);
@@ -181,8 +183,8 @@ final class CaseStore extends Store
             }
             if ($seenAt > $existing['last_seen_at']) {
                 $renewed = $existing['cleared_at'] !== null && $existing['cleared_at'] <= $seenAt;
-                $this->query('UPDATE domain_detections SET run_id = ?, last_seen_at = ?, cleared_at = ? WHERE id = ?',
-                    [$runId, $seenAt, $renewed ? null : $existing['cleared_at'], $existing['id']]);
+                $this->query('UPDATE domain_detections SET run_id = ?, last_seen_at = ?, cleared_at = ?, note = ? WHERE id = ?',
+                    [$runId, $seenAt, $renewed ? null : $existing['cleared_at'], $comment ?? $existing['note'], $existing['id']]);
                 if ($renewed) {
                     $this->event($caseId, 'detection_updated', "$feedName · sighting renewed", null, (int) $existing['case_domain_id'], $seenAt);
                     $this->touch($caseId);
@@ -393,13 +395,13 @@ final class CaseStore extends Store
         return compact('id', 'reference');
     }
 
-    private function insertDetection(int $caseId, int $domainId, ?int $actor, array $values): int
+    private function insertDetection(int $caseId, int $domainId, ?int $actor, array $values, ?string $detail = null): int
     {
         $fields = array_intersect_key($values, array_flip([
             'run_id', 'source_name', 'source_reference', 'first_seen_at', 'last_seen_at', 'cleared_at', 'note',
         ]));
         $id = $this->insert('domain_detections', ['case_domain_id' => $domainId] + $fields);
-        $this->event($caseId, 'detection', $values['source_name'], $actor, $domainId, $values['first_seen_at']);
+        $this->event($caseId, 'detection', $detail ?? $values['source_name'], $actor, $domainId, $values['first_seen_at']);
         return $id;
     }
 
