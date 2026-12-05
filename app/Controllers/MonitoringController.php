@@ -6,10 +6,12 @@ use App\Lib\DomainCsv;
 use App\Lib\Input;
 use App\Models\Domains;
 use App\Models\Monitoring;
+use App\Monitoring\AxfrInventory;
 use InvalidArgumentException;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 use Psr\Http\Message\UploadedFileInterface;
+use RuntimeException;
 
 final class MonitoringController extends Controller
 {
@@ -55,6 +57,9 @@ final class MonitoringController extends Controller
         $data = (array) $request->getParsedBody();
         try {
             $source = Input::choice($data['source'] ?? null, Monitoring::SOURCES, 'domain source');
+            if ($source === 'registry_axfr') {
+                return $this->importAxfr($response, $data);
+            }
             $tlds = null;
             if ($source === 'registry_czds') {
                 $names = Input::text($data['registry_tlds'] ?? null, 'Registry TLDs', 6400);
@@ -71,6 +76,24 @@ final class MonitoringController extends Controller
                 is_string($tlds) && mb_check_encoding($tlds) ? mb_substr($tlds, 0, 6400) : null);
         }
         flash('success', 'Domain source saved.');
+        return $response->withHeader('Location', route('settings'))->withStatus(303);
+    }
+
+    private function importAxfr(Response $response, array $input): Response
+    {
+        try {
+            $store = $this->store();
+            $revision = $this->revision($input);
+            $server = Input::text($input['axfr_ip'] ?? null, 'AXFR server IP', 45);
+            $zones = AxfrInventory::zones($input['axfr_zones'] ?? null);
+            ini_set('memory_limit', '2048M');
+            set_time_limit(180);
+            $domains = (new AxfrInventory())->fetch($server, $zones);
+            $count = $store->replaceAxfr($server, $zones, $domains, $revision);
+        } catch (InvalidArgumentException | RuntimeException $error) {
+            return $this->form($response->withStatus(422), $error->getMessage(), axfrInput: $input);
+        }
+        flash('success', 'AXFR inventory imported and activated. Delegated domains: ' . number_format($count) . '.');
         return $response->withHeader('Location', route('settings'))->withStatus(303);
     }
 
@@ -108,12 +131,14 @@ final class MonitoringController extends Controller
         return $response->withHeader('Location', route('settings'))->withStatus(303);
     }
 
-    private function form(Response $response, ?string $error = null, ?string $tlds = null): Response
+    private function form(Response $response, ?string $error = null, ?string $tlds = null, array $axfrInput = []): Response
     {
         $settings = (new Monitoring(pdo()))->settings();
         return view($response, 'settings.twig', [
             'settings' => $settings, 'sources' => Monitoring::SOURCES, 'error' => $error,
             'tlds' => $tlds ?? $settings['registry_tlds'] ?? '',
+            'axfrInput' => array_filter(array_intersect_key($axfrInput, ['axfr_ip' => true, 'axfr_zones' => true]), 'is_string'),
+            'caddyAddress' => filter_var($_SERVER['SERVER_ADDR'] ?? '', FILTER_VALIDATE_IP) ?: null,
             'csvMaxMiB' => DomainCsv::MAX_MIB,
         ]);
     }

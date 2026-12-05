@@ -12,7 +12,7 @@ final class Coverage extends Store
         'Malware' => 'SURBL MW, Spamhaus DBL malware codes, URLhaus, and NetAPI malware sinkhole signals.',
         'Botnets' => 'Spamhaus DBL botnet codes.',
         'Pharming' => 'Operator review or a dedicated source. Compare DNS and delegation evidence with a known-good baseline and record corroborated redirect or resolution abuse.',
-        'Spam as a delivery vector' => 'Operator review or a dedicated source. Preserve message or mail-gateway evidence linking the spam to phishing, malware, botnets, or pharming.',
+        'Spam as a delivery vector' => 'Spamhaus DBL and SURBL ABUSE signals correlated with other DNS abuse indicators and corroborated by delivery evidence.',
     ];
 
     public function inventory(int $revision): ?RunCoverage
@@ -23,11 +23,7 @@ final class Coverage extends Store
             $inventories[$row['tld']] = self::decodeDomains($row['domains']);
         }
         if (!$inventories) {
-            // A single query reads the inventory and its revision together, even during an import.
-            $statement = $this->query('SELECT d.domain FROM monitored_domains d
-                JOIN monitoring_settings s ON s.id = 1 AND s.source = d.source
-                WHERE s.revision = ? ORDER BY d.domain', [$revision]);
-            while (($domain = $statement->fetchColumn()) !== false) {
+            foreach ((new Monitoring($this->pdo))->inventoryNames($revision) as $domain) {
                 $inventories[substr($domain, strrpos($domain, '.') + 1)][] = $domain;
             }
             if (!$inventories) {

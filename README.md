@@ -70,7 +70,13 @@ two.example,example,,serverHold
 
 A successful import activates the CSV inventory, adds new names and fills empty fields on existing names. Imports preserve existing names and populated fields. Domain names and TLDs are normalized to ASCII DNS form. A supplied TLD must match the domain's final label. **Settings → Inspect inventory** shows the imported metadata. Feed matches appear in **Cases**.
 
-Registry CZDS, authorized AXFR zone access and registrar JSON API are planned sources. Selecting a planned source preserves the CSV inventory so it can be reactivated in Settings.
+Registry CZDS and registrar JSON API are planned sources. Credena keeps the CSV inventory available when you switch sources.
+
+### AXFR zone access
+
+After the normal database upgrade, enter the authoritative DNS server’s IPv4 or IPv6 address and the zones to monitor under **Settings → AXFR zone access**. Allow zone transfers on TCP port 53 from Credena’s outgoing IP. Settings shows the address Caddy reports for the current request when available. Use the public egress address if NAT changes the source address seen by the DNS server.
+
+**Import and use AXFR** imports delegated names from the zone’s NS records and activates that inventory after the transfer completes. For a separately delegated subzone, enter that zone as well. The monitoring cron refreshes the active AXFR inventory after a day, retries on the next run if needed, and keeps the last successful inventory if the transfer fails.
 
 ## Upgrade an existing installation
 
@@ -131,11 +137,15 @@ Obtain an authorized SURBL Multi access method from [SURBL's data feed service](
 
 The SURBL MW module checks the malware bit in Multi DNS A responses and records the feed, evidence, and first and latest observation times. SURBL MW provides domain-level evidence.
 
+### SURBL ABUSE
+
+Set `SURBL_ABUSE_ZONE` and `SURBL_ABUSE_RESOLVER` using an authorized SURBL Multi zone and resolver. Set `SURBL_ABUSE_PORT` if the resolver uses a port other than 53. The separate feed records the ABUSE bit as a lead under **Other security threat**. Correlate the lead with other DNS abuse indicators and corroborate it with message or mail-gateway evidence before classifying it as **Spam as a delivery vector**. [SURBL lists and return codes](https://www.surbl.org/lists#ab)
+
 ### Spamhaus Domain Blocklist
 
 To enable the Spamhaus DBL module, obtain a DQS subscription with DBL access that covers your monitoring use. Set `SPAMHAUS_DQS_KEY` and `SPAMHAUS_DBL_RESOLVER` in `.env`. Set `SPAMHAUS_DBL_PORT` if your resolver uses a port other than 53. The resolver must accept DNS over TCP. Keep it on a trusted private network and protect its DNS logs because the key is part of each DNS query. See [Spamhaus DQS access and authentication](https://docs.spamhaus.com/datasets/docs/source/70-access-methods/data-query-service/020-dqs-auth.html).
 
-Credena opens cases for the DBL phishing, malware and botnet codes, including those for abused legitimate domains. Generic spam, low-reputation and redirector listings count as completed lookups. The feed records the matched domain and return codes. [See the Spamhaus DBL return codes](https://www.spamhaus.org/blocklists/domain-blocklist/).
+Credena opens cases for the DBL phishing, malware and botnet codes, including those for abused legitimate domains. Set `SPAMHAUS_DBL_SPAM_SIGNALS=true` to also record spam and spammed redirector codes as leads under **Other security threat** for corroboration with delivery evidence. The feed records the matched domain and return codes. [See the Spamhaus DBL return codes](https://www.spamhaus.org/blocklists/domain-blocklist/).
 
 ### URLAbuse Domain Blocklist
 
@@ -229,9 +239,9 @@ A successful live lookup records the result for one domain. A successfully parse
 | Malware | SURBL MW, Spamhaus DBL malware codes, URLhaus and NetAPI malware sinkhole signals. |
 | Botnets | Spamhaus DBL botnet codes. |
 | Pharming | Use a dedicated source or compare trusted DNS and delegation observations with a known-good baseline. Investigate discrepancies and record corroborated redirect or resolution abuse. |
-| Spam as a delivery vector | Use verified abuse reports or mail-gateway evidence to connect a message to phishing, malware, botnets or pharming. Retain relevant headers and defanged URLs in the case evidence. |
+| Spam as a delivery vector | Spamhaus DBL and SURBL ABUSE signals correlated with other DNS abuse indicators and corroborated by delivery evidence. |
 
-Pharming and spam-as-delivery rely on operator review or a dedicated feed module. URLAbuse DBL supplies unclassified leads for analyst review. Record the check sources, dates and results for any analysis performed outside the worker, including checks that found no abuse. Report each category and document source outages, gaps and follow-up checks.
+Pharming relies on operator review or a dedicated feed module. For spam delivery, retain the relevant message headers or mail-gateway evidence and record the DNS abuse it delivered. URLAbuse DBL supplies unclassified leads for analyst review. Record the check sources, dates and results for any analysis performed outside the worker, including checks that found no abuse. Report each category and document source outages, gaps and follow-up checks.
 
 ## Monitoring records and evidence
 

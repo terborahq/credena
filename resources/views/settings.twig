@@ -21,6 +21,7 @@
       <h2 class="card-title mb-1">Active domain source</h2>
       <div class="text-secondary">
         {% if settings.source == 'registry_czds' %}{{ sources[settings.source] }} · {{ settings.registry_tlds }}
+        {% elseif settings.source == 'registry_axfr' %}{{ sources[settings.source] }} · {{ settings.axfr_zones }}
         {% elseif settings.source %}{{ sources[settings.source] }}{% else %}No source selected{% endif %}
       </div>
     </div>
@@ -45,13 +46,12 @@
 </div>
 {% else %}
 <div class="row row-cards">
-  <div class="col-lg-6">
+  <div class="col-md-6">
     <section class="card h-100" id="registry-czds">
       <div class="card-header d-flex justify-content-between gap-2">
-        <h2 class="card-title">TLD registry</h2><span class="badge bg-orange-lt text-orange">Integration planned</span>
+        <h2 class="card-title">ICANN CZDS</h2><span class="badge bg-orange-lt text-orange">Integration planned</span>
       </div>
       <div class="card-body">
-        <h3>ICANN Centralized Zone Data Service</h3>
         <p class="text-secondary">Record the TLDs you plan to monitor through CZDS. The integration will import approved zone data when it is available.</p>
         <ol class="text-secondary ps-3">
           <li>Sign in to CZDS with an ICANN account and complete your CZDS profile.</li>
@@ -68,20 +68,31 @@
           <div class="form-hint">Separate TLDs with commas or spaces.</div>
           <button type="submit" class="btn {{ settings.source == 'registry_czds' ? 'btn-primary' : 'btn-outline-primary' }} mt-3">{{ settings.source == 'registry_czds' ? 'Save registry TLDs' : 'Use registry CZDS' }}</button>
         </form>
-        <div class="border-top pt-3 mt-4" id="registry-axfr">
-          <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
-            <h3 class="mb-0">AXFR zone access</h3><span class="badge bg-orange-lt text-orange">Coming soon</span>
-          </div>
-          <p class="text-secondary mb-0">Import delegated names through an authorized DNS zone transfer.</p>
-        </div>
       </div>
     </section>
   </div>
-  <div class="col-lg-6">
-    <section class="card h-100" id="registrar-csv">
-      <div class="card-header"><h2 class="card-title">Registry or registrar inventory</h2></div>
+  <div class="col-md-6">
+    <section class="card h-100" id="registry-axfr">
+      <div class="card-header"><h2 class="card-title">AXFR zone access</h2></div>
       <div class="card-body">
-        <h3>Import a CSV inventory</h3>
+        <p class="text-secondary">Import delegated names from an authoritative DNS server. Allow AXFR on TCP port 53 for Credena’s outgoing IP. If Credena uses outbound NAT, allow the translated address.</p>
+        <div class="mb-3">Caddy listener address <span class="font-monospace">{{ caddyAddress ?? 'Unavailable' }}</span></div>
+        <form method="post" action="{{ route('settings.source') }}" class="d-grid gap-3">
+          {{ csrf.field|raw }}
+          <input type="hidden" name="revision" value="{{ settings.revision }}">
+          <input type="hidden" name="source" value="registry_axfr">
+          <div><label class="form-label required" for="axfr-ip">AXFR server IP</label><input class="form-control" id="axfr-ip" name="axfr_ip" value="{{ axfrInput.axfr_ip ?? settings.axfr_ip }}" placeholder="192.0.2.53" maxlength="45" required></div>
+          <div><label class="form-label required" for="axfr-zones">Zones</label><input class="form-control" id="axfr-zones" name="axfr_zones" value="{{ axfrInput.axfr_zones ?? settings.axfr_zones }}" placeholder="example, test" maxlength="6400" required><div class="form-hint">Separate zones with commas or spaces.</div></div>
+          <div><button type="submit" class="btn {{ settings.source == 'registry_axfr' ? 'btn-primary' : 'btn-outline-primary' }}">{{ settings.source == 'registry_axfr' ? 'Save and refresh AXFR' : 'Import and use AXFR' }}</button></div>
+        </form>
+        {% if settings.axfr_refreshed_at %}<div class="form-hint mt-2">Last successful transfer {{ settings.axfr_refreshed_at|date('Y-m-d H:i', 'UTC') }} UTC.</div>{% endif %}
+      </div>
+    </section>
+  </div>
+  <div class="col-md-6">
+    <section class="card h-100" id="registrar-csv">
+      <div class="card-header"><h2 class="card-title">CSV inventory</h2></div>
+      <div class="card-body">
         <p class="text-secondary">Add names and fill in missing details for existing names. A successful import activates the CSV inventory.</p>
         <form method="post" action="{{ route('settings.import') }}" enctype="multipart/form-data">
           {{ csrf.field|raw }}
@@ -99,10 +110,15 @@
           <button type="submit" class="btn btn-ghost-secondary">{{ settings.csv_available ? 'Use CSV inventory' : 'Set CSV as source for later' }}</button>
         </form>
         {% endif %}
-        <div class="border-top pt-3 mt-4">
-          <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
-            <h3 class="mb-0">Registrar JSON API</h3><span class="badge bg-orange-lt text-orange">Integration planned</span>
-          </div>
+      </div>
+    </section>
+  </div>
+  <div class="col-md-6">
+    <section class="card h-100" id="registrar-api">
+      <div class="card-header d-flex justify-content-between gap-2">
+        <h2 class="card-title">Registrar JSON API</h2><span class="badge bg-orange-lt text-orange">Integration planned</span>
+      </div>
+      <div class="card-body">
           <p class="text-secondary">Choose this source if you plan to pull your domain list from a registrar API.</p>
           {% if settings.source != 'registrar_api' %}
           <form method="post" action="{{ route('settings.source') }}">
@@ -112,7 +128,6 @@
             <button type="submit" class="btn btn-outline-primary">Use registrar JSON API</button>
           </form>
           {% endif %}
-        </div>
       </div>
     </section>
   </div>

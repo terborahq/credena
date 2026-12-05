@@ -38,10 +38,16 @@ SURBL_MW_ZONE=
 SURBL_MW_RESOLVER=
 SURBL_MW_PORT=53
 
+# Optional SURBL ABUSE leads. Use an authorized Multi zone and resolver.
+SURBL_ABUSE_ZONE=
+SURBL_ABUSE_RESOLVER=
+SURBL_ABUSE_PORT=53
+
 # Optional Spamhaus DBL. Use a DQS key entitled for DBL and a private DNS resolver.
 SPAMHAUS_DQS_KEY=
 SPAMHAUS_DBL_RESOLVER=
 SPAMHAUS_DBL_PORT=53
+SPAMHAUS_DBL_SPAM_SIGNALS=false
 
 # Optional URLAbuse DBL. The public HTTPS lookup requires no credentials.
 URLABUSE_DBL_ENABLED=false

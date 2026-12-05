@@ -9,6 +9,7 @@ use App\Lib\DomainEvidence;
 use App\Models\CaseStore;
 use App\Models\Coverage;
 use App\Models\Monitoring;
+use App\Monitoring\AxfrInventory;
 use App\Monitoring\FeedRegistry;
 use App\Monitoring\Monitor;
 use Swoole\Coroutine;
@@ -31,17 +32,30 @@ try {
         throw new RuntimeException('Apply the Credena database upgrade before running the monitor.');
     }
     $pdo->query('SELECT detection_id FROM monitoring_evidence WHERE 1 = 0');
+    $success = true;
+    if ($settings['source'] === 'registry_axfr' && time() - (int) $settings['axfr_refreshed_at'] >= AxfrInventory::REFRESH_INTERVAL) {
+        try {
+            $zones = AxfrInventory::zones($settings['axfr_zones']);
+            $domains = (new AxfrInventory())->fetch($settings['axfr_ip'], $zones);
+            $count = $inventory->replaceAxfr($settings['axfr_ip'], $zones, $domains, (int) $settings['revision']);
+            fwrite(STDOUT, "AXFR inventory refreshed. $count delegated domains.\n");
+        } catch (RuntimeException | InvalidArgumentException $error) {
+            fwrite(STDERR, $error->getMessage() . " Continuing with the available inventory.\n");
+            $success = false;
+        }
+        $settings = $inventory->settings();
+    }
     $feeds = FeedRegistry::discover();
     $ready = array_filter($feeds, static fn($feed) => $feed->ready());
     if ($settings['source'] === null || !$ready) {
         fwrite(STDOUT, "Configure a domain source and at least one feed before running the monitor.\n");
-        exit(0);
+        exit($success ? 0 : 1);
     }
     $revision = (int) $settings['revision'];
     $inventoryCoverage = (new Coverage($pdo))->inventory($revision);
     if ($inventoryCoverage === null) {
         fwrite(STDOUT, "No active domains are available to check.\n");
-        exit(0);
+        exit($success ? 0 : 1);
     }
 
     $version = phpversion('swoole');
@@ -56,7 +70,6 @@ try {
     // Only feed I/O uses coroutines. PDO stays with the single writer.
     Coroutine::set(['hook_flags' => 0]);
     $monitor = new Monitor($inventory, new CaseStore($pdo, new DomainEvidence()), $concurrency);
-    $success = true;
     foreach ($ready as $key => $feed) {
         $success = $monitor->run($key, $feed, $revision, $inventoryCoverage->scope(), clone $inventoryCoverage) && $success;
     }

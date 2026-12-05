@@ -14,7 +14,7 @@ return new class implements CompleteDomainFeed {
         '127.0.1.105' => 'malware',
         '127.0.1.106' => 'botnet',
     ];
-    private const REPUTATION_ONLY = ['127.0.1.2', '127.0.1.102', '127.0.1.103'];
+    private const SPAM_SIGNALS = ['127.0.1.2', '127.0.1.102', '127.0.1.103'];
 
     private ?DnsResolver $dns = null;
 
@@ -30,7 +30,7 @@ return new class implements CompleteDomainFeed {
 
     public function configuration(): string
     {
-        return 'Requires a Spamhaus DQS key with DBL access and a private DNS resolver. Creates cases for phishing, malware and botnet listings.';
+        return 'Requires a Spamhaus DQS key with DBL access and a private DNS resolver. Checks phishing, malware, and botnets. Set SPAMHAUS_DBL_SPAM_SIGNALS=true to record spam leads.';
     }
 
     public function ready(): bool
@@ -55,7 +55,11 @@ return new class implements CompleteDomainFeed {
             }
             if (isset(self::THREATS[$address])) {
                 $matches[self::THREATS[$address]][$address] = true;
-            } elseif (!in_array($address, self::REPUTATION_ONLY, true)) {
+            } elseif (in_array($address, self::SPAM_SIGNALS, true)) {
+                if (envi('SPAMHAUS_DBL_SPAM_SIGNALS') === 'true') {
+                    $matches['other'][$address] = true;
+                }
+            } else {
                 throw new RuntimeException('Unexpected Spamhaus DBL response.');
             }
         }
@@ -63,7 +67,11 @@ return new class implements CompleteDomainFeed {
         $sightings = [];
         foreach ($matches as $category => $codes) {
             $responses = implode(', ', array_keys($codes));
-            $sightings[] = new Sighting($category, note: "Spamhaus DBL matched $domain. DNS A responses: $responses.");
+            $note = "Spamhaus DBL matched $domain. DNS A responses: $responses.";
+            if ($category === 'other') {
+                $note .= ' Correlate this lead with DNS abuse indicators and corroborate it with delivery evidence.';
+            }
+            $sightings[] = new Sighting($category, note: $note, commentOnCase: $category === 'other');
         }
         return $sightings;
     }
