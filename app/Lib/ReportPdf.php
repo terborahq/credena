@@ -212,9 +212,15 @@ final class ReportPdf
             $name = Catalog::ACTIONS[$action['action_type']] ?? $action['action_type'];
             $outcome = Catalog::OUTCOMES[$action['outcome']] ?? $action['outcome'];
             $target = $action['domain_id'] === null ? 'Case-wide' : $case['domains'][$action['domain_id']]['domain'];
-            $record = $archived ? 'Action ' . $action['id'] . ' / ' : '';
+            $record = $archived || isset($action['event_id']) ? 'Action ' . $action['id'] . ' / ' : '';
             $this->line($record . self::date($action['occurred_at']) . "  /  $name  /  $outcome", 10, true, null, 3);
-            $this->line($target . ($action['detail'] === '' ? '' : '  /  ' . $action['detail']), 9, false, null, 3);
+            $actor = isset($action['username']) ? '  /  ' . $action['username'] : '';
+            $label = CaseAction::DETAIL_LABELS[$action['action_type']] ?? '';
+            $detail = $label === '' ? $action['detail'] : $label . ' / ' . $action['detail'];
+            $this->line($target . $actor . ($detail === '' ? '' : '  /  ' . $detail), 9, false, null, 3);
+            foreach (CaseAction::auditDetails($action) as $field => $value) {
+                $this->line($field . ' / ' . $value, 9, false, null, 3);
+            }
         }
         $this->caseReference = null;
     }

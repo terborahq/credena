@@ -7,11 +7,16 @@
       <div class="card-body">
         <ol class="event-list">
           {% for event in events %}
-          <li>
+          <li id="action-{{ event.id }}">
             <span class="event-icon {{ event.event_type == 'action' ? 'bg-teal-lt' : 'bg-secondary-lt' }}">{{ i.icon(event.event_type == 'action' ? 'shield' : 'clock','icon icon-sm') }}</span>
             <div class="d-flex flex-wrap align-items-center gap-2"><strong>{{ event.action_type ? catalog.actions[event.action_type] : catalog.events[event.event_type]|default(event.event_type) }}</strong>{% if event.outcome %}<span class="badge bg-blue-lt">{{ catalog.outcomes[event.outcome] }}</span>{% endif %}</div>
-            <div class="small text-secondary">{{ event.occurred_at|date('M j, Y H:i','UTC') }} UTC{% if event.username %} · {{ event.username }}{% endif %}{% if event.domain %} · {{ event.domain }}{% endif %}</div>
-            {% if event.detail %}<div class="text-flow mt-2">{{ event.detail }}</div>{% endif %}
+            <div class="small text-secondary">{{ event.occurred_at|date('M j, Y H:i','UTC') }} UTC{% if event.username %} · {{ event.username }}{% endif %}{% if event.domain %} · {{ event.domain }}{% endif %}{% if event.action_type == 'refer_registrar' %} · Referral #{{ event.id }}{% endif %}</div>
+            {% if event.detail %}<div class="text-flow mt-2">{% if caseAction.detailLabels[event.action_type] is defined %}<strong>{{ caseAction.detailLabels[event.action_type] }}</strong><br>{% endif %}{{ event.detail }}</div>{% endif %}
+            {% if event.event_id %}
+              <dl class="pair-list mt-3 mb-0">
+                {% for label,value in action_details(event) %}<dt>{{ label }}</dt><dd class="text-flow text-break">{{ value }}</dd>{% endfor %}
+              </dl>
+            {% endif %}
           </li>
           {% else %}
           <li>No events on this page.</li>
@@ -25,15 +30,41 @@
     </section>
   </div>
   <div class="col-lg-5">
-    <form id="record-action" class="card" method="post" action="{{ route('case.change',{reference:case.reference,operation:'action'}) }}">
+    <form id="record-action" class="card" method="post" action="{{ route('case.change',{reference:case.reference,operation:'action'}) }}"
+          data-detail-labels="{{ caseAction.detailLabels|json_encode|e('html_attr') }}">
       {{ csrf.field|raw }}
       <div class="card-header section-heading"><div><h2 class="card-title">Record action</h2><div class="small text-secondary mt-1">Log a decision or action carried out by your team.</div></div></div>
       <div class="card-body d-grid gap-3">
-        {{ f.select('action_type','Action',catalog.actions,null,'Choose an action') }}
-        {{ f.select('outcome','Outcome',catalog.outcomes,'completed') }}
-        <div><label class="form-label" for="domain_id">Applies to</label><select class="form-select" name="domain_id" id="domain_id"><option value="">Entire case</option>{% for domain in domains %}<option value="{{ domain.id }}">{{ domain.domain }}</option>{% endfor %}</select></div>
-        <div><label class="form-label" for="occurred_at">Action time (UTC)</label><input class="form-control" id="occurred_at" name="occurred_at" type="datetime-local"><div class="form-hint">Defaults to the current time.</div></div>
-        <div><label class="form-label required" for="detail">Details</label><textarea class="form-control" id="detail" name="detail" maxlength="5000" rows="4" required placeholder="What was done, why, and the result"></textarea></div>
+        {{ f.select('action_type','Action',catalog.actions,actionInput.action_type,'Choose an action') }}
+        <fieldset data-except-actions="review_evidence refer_registrar referral_followup">{{ f.select('outcome','Outcome',catalog.outcomes,actionInput.outcome|default('completed')) }}</fieldset>
+        <fieldset data-except-actions="referral_followup">
+          <label class="form-label" for="domain_id">Applies to</label><select class="form-select" name="domain_id" id="domain_id"><option value="">Entire case</option>{% for domain in domains %}<option value="{{ domain.id }}" {{ actionInput.domain_id == domain.id ? 'selected' }}>{{ domain.domain }}</option>{% endfor %}</select>
+        </fieldset>
+        <div><label class="form-label" for="occurred_at">Action time (UTC)</label><input class="form-control" id="occurred_at" name="occurred_at" type="datetime-local" value="{{ actionInput.occurred_at }}"><div class="form-hint">Defaults to the current time.</div></div>
+        <fieldset data-for-actions="review_evidence"><div class="d-grid gap-3">
+          {{ f.select('evidence_status','Evidence assessment',caseAction.evidence,actionInput.evidence_status,'Choose an assessment') }}
+          <div id="actionable-time"><label class="form-label" for="actionable_at">Actionable evidence since (UTC)</label><input class="form-control" id="actionable_at" name="actionable_at" type="datetime-local" value="{{ actionInput.actionable_at }}"><div class="form-hint">Defaults to the review time when the evidence is actionable.</div></div>
+          {{ f.select('decision','Decision',caseAction.decisions,actionInput.decision,'Choose a decision') }}
+          <div><label class="form-label required" for="collateral">Collateral-damage assessment</label><textarea class="form-control" id="collateral" name="collateral" maxlength="2000" rows="2" placeholder="Describe any impact on legitimate services, or enter None identified.">{{ actionInput.collateral }}</textarea></div>
+        </div></fieldset>
+        <fieldset data-for-actions="refer_registrar"><div class="d-grid gap-3">
+          <div><label class="form-label required" for="registrar">Sponsoring registrar</label><input class="form-control" id="registrar" name="registrar" maxlength="190" value="{{ actionInput.registrar }}" placeholder="Registrar name and IANA ID if known"></div>
+          {{ f.select('delivery_status','Delivery status',caseAction.delivery,actionInput.delivery_status,'Choose a delivery status') }}
+          <div class="form-hint mt-0">Use the registrar’s abuse channel to deliver the evidence. Record the destination and message or ticket reference below.</div>
+        </div></fieldset>
+        <fieldset data-for-actions="review_evidence refer_registrar">
+          <label class="form-label required" for="action-evidence">Evidence</label><textarea class="form-control" id="action-evidence" name="evidence" maxlength="5000" rows="3" placeholder="Summarize the evidence reviewed or shared and include stable references.">{{ actionInput.evidence }}</textarea>
+        </fieldset>
+        <fieldset data-for-actions="referral_followup"><div class="d-grid gap-3">
+          <div><label class="form-label required" for="related_event_id">Registrar referral</label><select class="form-select" id="related_event_id" name="related_event_id">
+            <option value="">Choose a referral</option>{% for referral in referrals %}<option value="{{ referral.id }}" {{ actionInput.related_event_id == referral.id ? 'selected' }}>#{{ referral.id }} · {{ referral.domain }} · {{ referral.registrar }}</option>{% endfor %}
+          </select>{% if not referrals %}<div class="form-hint">Record a sponsoring registrar referral first.</div>{% endif %}</div>
+          {{ f.select('verification','Verification result',caseAction.verification,actionInput.verification,'Choose a result') }}
+        </div></fieldset>
+        <fieldset data-for-actions="refer_registrar referral_followup">
+          <label class="form-label" for="follow_up_at">Follow-up due (UTC)</label><input class="form-control" id="follow_up_at" name="follow_up_at" type="datetime-local" value="{{ actionInput.follow_up_at }}"><div class="form-hint">Required for a referral. Add a new date after verification if another check is needed.</div>
+        </fieldset>
+        <div><label class="form-label required" for="detail">{{ caseAction.detailLabels[actionInput.action_type]|default('Details') }}</label><textarea class="form-control" id="detail" name="detail" maxlength="5000" rows="4" required>{{ actionInput.detail }}</textarea></div>
       </div>
       <div class="card-footer text-end"><button class="btn btn-primary">Record action</button></div>
     </form>

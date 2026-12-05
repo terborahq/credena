@@ -125,10 +125,11 @@ final class Reports extends Store
 
         $actionsByType = $actionOutcomes = [];
         foreach (array_chunk(array_keys($cases), 200) as $ids) {
-            $actions = $this->rows("SELECT id, case_id, domain_id, action_type, outcome, detail, occurred_at
-                FROM case_events WHERE event_type = 'action' AND case_id IN (" . self::placeholders($ids) . ')'
-                . ($from === null ? '' : ' AND occurred_at >= ? AND occurred_at < ?')
-                . ' ORDER BY occurred_at, id', $from === null ? $ids : [...$ids, $from, $until]);
+            $actions = $this->rows("SELECT e.id, e.case_id, e.domain_id, e.action_type, e.outcome, e.detail, e.occurred_at, u.username, a.*
+                FROM case_events e LEFT JOIN case_action_details a ON a.event_id = e.id LEFT JOIN users u ON u.id = e.actor_id
+                WHERE e.event_type = 'action' AND e.case_id IN (" . self::placeholders($ids) . ')'
+                . ($from === null ? '' : ' AND e.occurred_at >= ? AND e.occurred_at < ?')
+                . ' ORDER BY e.occurred_at, e.id', $from === null ? $ids : [...$ids, $from, $until]);
             foreach ($actions as $row) {
                 $id = $row['case_id'];
                 $domainId = $row['domain_id'];

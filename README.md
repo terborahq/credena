@@ -235,6 +235,10 @@ Pharming and spam-as-delivery rely on operator review or a dedicated feed module
 
 ## Monitoring records and evidence
 
+Use **Cases → Threat timeline → Record action** to record when evidence became actionable, what the analyst reviewed, the decision and rationale, and the expected collateral impact. For a sponsoring registrar referral, choose the reported domain and log the evidence shared, channel and delivery reference, status, and a UTC follow-up time. Record later checks as **Registrar referral follow-up** entries linked to the original referral. The same timeline records direct registry actions and the rationale for taking no action.
+
+The timeline and report exports retain these entries together with the analyst and action time. The **Registrar referral** entry records delivery through the operator's existing abuse channel. Mitigation and proportionality fall under Specification 6, Section 4.2, and the resulting actions are part of the statistical reports under Specification 11, Section 3(b). [ICANN DNS Abuse Advisory](https://www.icann.org/en/contracted-parties/advisories/documents/advisory-compliance-with-dns-abuse-obligations-in-the-registrar-accreditation-agreement-and-the-registry-agreement-05-02-2024-en) · [Base Registry Agreement amendment](https://itp.cdn.icann.org/en/files/registry-agreements/base-registry-agreement-global-amendment-05-04-2024-en.html)
+
 The CLI worker loads `bootstrap/database.php` and uses the same `App\Models\CaseStore` as the panel. Feed modules return sightings and the worker handles storage.
 
 - Each feed run has a unique `run_key`, start and finish times in Unix seconds, status, and counts of reviewed and failed domain checks. The worker records detailed coverage by TLD even when a run uses the workspace scope.
