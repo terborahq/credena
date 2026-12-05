@@ -46,11 +46,12 @@ final class ReportArchive extends Store
         return $this->row('SELECT id, version FROM report_archive WHERE supersedes_id = ?', [$id]);
     }
 
-    public function issue(string $tld, int $from, int $until, string $issuer, ?string $supersedes = null, ?string $reason = null): array
+    public function issue(?string $tld, int $from, int $until, string $issuer, ?string $supersedes = null, ?string $reason = null): array
     {
+        $workspace = $tld === null;
         $tld = Domains::tld($tld);
-        if ($tld === '' || $until <= $from || $until - $from > 366 * 86400 || $from % 86400 || $until % 86400) {
-            throw new InvalidArgumentException('Choose a TLD and a UTC period of 1–366 days.');
+        if ((!$workspace && $tld === '') || $until <= $from || $until - $from > 366 * 86400 || $from % 86400 || $until % 86400) {
+            throw new InvalidArgumentException('Choose a valid scope and a UTC period of 1–366 days.');
         }
         $latest = $this->latest($tld, $from, $until);
         if ($latest && $supersedes === null) {
@@ -61,17 +62,7 @@ final class ReportArchive extends Store
         }
 
         $issued = time();
-        $driver = $this->pdo->getAttribute(PDO::ATTR_DRIVER_NAME);
-        if ($driver === 'mysql') {
-            $this->pdo->exec('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
-        }
-        // Collect both exports from a consistent read, then release it before rendering.
-        $report = $this->transaction(function () use ($driver, $tld, $from, $until) {
-            if ($driver === 'pgsql') {
-                $this->pdo->exec('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
-            }
-            return (new Reports($this->pdo))->collect($from, $until, $tld, [], '', null, audit: true);
-        });
+        $report = (new Reports($this->pdo))->auditPeriod($from, $until, $tld);
         $issue = [
             'id' => bin2hex(random_bytes(16)), 'tld' => $tld, 'period_from' => $from, 'period_until' => $until,
             'version' => $latest ? (int) $latest['version'] + 1 : 1, 'issued_at' => $issued, 'issuer' => $issuer,
@@ -79,8 +70,8 @@ final class ReportArchive extends Store
             'finding_count' => count($report['findings']), 'sighting_count' => $report['sightingCount'],
             'observation_count' => $report['observationCount'],
         ];
-        $scope = gmdate('Y-m-d', $from) . ' through ' . gmdate('Y-m-d', $until - 1) . ' (UTC)';
-        $pdf = (new ReportPdf())->render($report, $scope, ['TLD .' . $tld], [], $until, $issue);
+        $label = $tld === '' ? 'Workspace' : 'TLD .' . $tld;
+        $pdf = (new ReportPdf())->render($report, Reports::periodLabel($from, $until), [$label], [], $until, $issue);
         $csv = AuditCsv::render($report, $issue);
         $issue += ['pdf_sha256' => hash('sha256', $pdf), 'csv_sha256' => hash('sha256', $csv)];
 

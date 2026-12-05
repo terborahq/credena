@@ -8,7 +8,7 @@ use PHPMailer\PHPMailer\PHPMailer;
 // SMTP transport adapted from Foundry (MIT).
 final class Mail
 {
-    public static function send(string $subject, string $body, array $from, array $to): bool
+    public static function send(string $subject, string $body, array $from, array $to, array $attachments = []): bool
     {
         if (envi('MAIL_DRIVER') !== 'smtp') {
             return false;
@@ -30,9 +30,12 @@ final class Mail
             $mail->isHTML(true);
             $mail->Subject = $subject;
             $mail->Body = $body;
+            foreach ($attachments as $filename => [$bytes, $mime]) {
+                $mail->addStringAttachment($bytes, $filename, PHPMailer::ENCODING_BASE64, $mime);
+            }
             return $mail->send();
         } catch (Exception) {
-            error_log('Credena could not deliver an authentication email. Check the SMTP configuration.');
+            error_log('Credena could not deliver an email. Check the SMTP configuration.');
             return false;
         }
     }

@@ -6,7 +6,6 @@ export LC_ALL=C
 APP_DIR=/opt/credena
 CADDYFILE=/etc/caddy/Caddyfile
 FPM_SOCKET=/run/php/credena.sock
-MONITOR_CRONTAB=/etc/cron.d/credena-monitor
 
 fail() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 
@@ -377,19 +376,6 @@ check_monitor_runtime() {
   fi
 }
 
-publish_monitor_cron() (
-  local staged
-  staged=$(mktemp -- "$(dirname -- "$MONITOR_CRONTAB")/.credena-monitor.XXXXXX")
-  trap 'rm -f -- "$staged"' EXIT
-  cat > "$staged" <<CRON
-# Credena DNS abuse monitoring (hourly)
-17 * * * * credena umask 027; $php_cli $APP_DIR/bin/monitor.php >> $APP_DIR/var/monitor.log 2>&1
-CRON
-  chown root:root "$staged"
-  chmod 0644 "$staged"
-  ln -T -- "$staged" "$MONITOR_CRONTAB" || fail "Could not publish $MONITOR_CRONTAB. Check whether a cron file already exists."
-)
-
 show_admin_credentials() {
   printf 'Administrator username: admin\nSign-in email: %s\nGenerated password: %s\n' "$admin_email" "$admin_password"
 }
@@ -409,14 +395,17 @@ main() (
   if [[ -n ${BASH_SOURCE[0]:-} ]]; then
     source_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
   fi
-  if [[ -z $source_dir || ! -f $source_dir/composer.lock || ! -f $source_dir/bin/install-db.php || ! -f $source_dir/bin/monitor.php ]]; then
+  if [[ -z $source_dir || ! -f $source_dir/composer.lock || ! -f $source_dir/bin/install-db.php || ! -f $source_dir/deploy/cron.sh ]]; then
     from_temporary_checkout
     return
   fi
+  # shellcheck source=deploy/cron.sh
+  source "$source_dir/deploy/cron.sh"
   exec 9>/run/lock/credena-install.lock
   flock -n 9 || fail 'Another Credena installer is running.'
   [[ ! -e $APP_DIR && ! -L $APP_DIR && ! -e $FPM_SOCKET ]] || fail "An installation already exists at $APP_DIR or $FPM_SOCKET."
-  [[ ! -e $MONITOR_CRONTAB && ! -L $MONITOR_CRONTAB ]] || fail "The monitoring cron file already exists: $MONITOR_CRONTAB."
+  if cron_exists "$MONITOR_CRONTAB"; then fail "The monitoring cron file already exists: $MONITOR_CRONTAB."; fi
+  if cron_exists "$MONTHLY_CRONTAB"; then fail "The monthly report cron file already exists: $MONTHLY_CRONTAB."; fi
   if getent passwd credena >/dev/null || getent group credena >/dev/null; then
     fail 'The credena system user or group already exists.'
   fi
@@ -598,14 +587,13 @@ SQL
   fi
   publish_caddy "$panel_host" "$caddy_action" "${bind_ips[@]}"
 
-  install_phase='scheduling monitoring'
-  printf 'Scheduling hourly monitoring as the credena user...\n'
-  systemctl enable --now cron.service
-  publish_monitor_cron
+  install_phase='scheduling monitoring and monthly reports'
+  schedule_credena_crons
   printf 'Monitoring schedule: %s (configure sources in Settings and %s/.env)\n' "$MONITOR_CRONTAB" "$APP_DIR"
+  printf 'Monthly report schedule: %s\n' "$MONTHLY_CRONTAB"
   printf '\nCredena configured at https://%s/login\nApp and environment: %s\n' "$panel_host" "$APP_DIR"
   show_admin_credentials
-  printf 'Configure SMTP in %s/.env to enable registration and password reset emails.\n' "$APP_DIR"
+  printf 'Configure SMTP in %s/.env to enable registration, password reset and monthly report emails.\n' "$APP_DIR"
 )
 
 if [[ ${BASH_SOURCE[0]:-} == "$0" || -z ${BASH_SOURCE[0]:-} ]]; then main "$@"; fi

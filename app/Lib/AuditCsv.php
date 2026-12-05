@@ -20,30 +20,36 @@ final class AuditCsv
             };
             $write(['Type', 'Domain', 'Category', 'Case', 'Record', 'Monitoring run', 'Source', 'Time UTC',
                 'End UTC', 'Status', 'Outcome', 'Value or detail']);
-            foreach ([
-                'TLD' => $issue['tld'], 'From UTC' => gmdate('Y-m-d', $issue['period_from']),
-                'Through UTC' => gmdate('Y-m-d', $issue['period_until'] - 1),
-                'Issued UTC' => self::date($issue['issued_at']), 'Issued by' => $issue['issuer'],
+            $scope = isset($issue['tld']) && $issue['tld'] !== '' ? ['TLD' => $issue['tld']] : ['Scope' => $issue['scope'] ?? 'Workspace'];
+            $version = isset($issue['id']) ? [
                 'Archive ID' => $issue['id'], 'Version' => $issue['version'],
                 'Supersedes archive' => $issue['supersedes_id'], 'Correction reason' => $issue['correction_reason'],
+            ] : [];
+            $coverage = $report['coverage'];
+            $checks = $coverage === null ? [] : [
+                'Monitoring runs in scope' => $coverage['runs'], 'Unique domains checked' => $coverage['unique_checked'],
+                'Successful checks' => $coverage['reviewed'], 'Failed checks' => $coverage['failed'],
+                'Skipped checks' => $coverage['skipped'], 'Aggregate-only runs' => $coverage['legacy_runs'],
+            ];
+            foreach ($scope + [
+                'From UTC' => gmdate('Y-m-d', $issue['period_from']),
+                'Through UTC' => gmdate('Y-m-d', $issue['period_until'] - 1),
+                'Issued UTC' => self::date($issue['issued_at']), 'Issued by' => $issue['issuer'],
+            ] + $version + [
                 'Unique findings' => count($report['findings']), 'Sighting records observed' => $report['sightingCount'],
                 'Recorded feed-run observations' => $report['observationCount'], 'Actions in period' => $report['actionCount'],
                 'Cases in scope' => count($report['cases']),
-                'Monitoring runs in scope' => $report['coverage']['runs'],
-                'Unique domains checked' => $report['coverage']['unique_checked'],
-                'Successful checks' => $report['coverage']['reviewed'], 'Failed checks' => $report['coverage']['failed'],
-                'Skipped checks' => $report['coverage']['skipped'], 'Aggregate-only runs' => $report['coverage']['legacy_runs'],
-            ] as $label => $value) {
+            ] + $checks as $label => $value) {
                 $write(['Summary', '', '', '', $label, '', '', '', '', '', '', $value]);
             }
             $write(['Method', '', '', '', 'Finding key', '', '', '', '', '', '',
                 'One finding per domain and category with a discovery or sighting in the period. A feed-run observation is one recorded positive detection in one run.']);
-            foreach ($report['coverage']['by_tld'] ?? [] as $tld => $row) {
+            foreach ($coverage['by_tld'] ?? [] as $tld => $row) {
                 foreach ($row as $label => $value) {
                     $write(['Coverage', '.' . $tld, '', '', $label, '', '', '', '', '', '', $value]);
                 }
             }
-            foreach ($report['coverage']['methodology'] ?? [] as $category => $method) {
+            foreach ($coverage['methodology'] ?? [] as $category => $method) {
                 $write(['Method', '', $category, '', '', '', '', '', '', '', '', $method]);
             }
             foreach ($report['runs'] as $run) {

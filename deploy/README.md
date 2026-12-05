@@ -37,7 +37,7 @@ For server databases, Credena generates a password and connects over loopback TC
 
 Choose the administrator’s sign-in email before confirming the installation, or accept `admin@<hostname>`. After confirmation, the installer creates the `admin` account with a generated password, copies Credena to `/opt/credena`, and adds a dedicated PHP-FPM pool. The output includes the email and password for the first sign-in. In alongside mode, enter matching IPs at the bind prompt if the Registrar site uses an explicit Caddy `bind` directive. The installer backs up `/etc/caddy/Caddyfile`, appends a marked Credena block, validates the full configuration including imports, and reloads Caddy. If the reload fails, it restores the original file unless it detects a concurrent edit. The backup path appears in the installer output.
 
-Open `https://<hostname>/login` once Caddy has issued the certificate. Set the SMTP options in `/opt/credena/.env` for self-registration and password reset. Back up that file and your selected SQLite, MariaDB/MySQL, or PostgreSQL database.
+Open `https://<hostname>/login` once Caddy has issued the certificate. Set the SMTP options in `/opt/credena/.env` for self-registration, password reset and monthly reports. Back up that file and your selected SQLite, MariaDB/MySQL, or PostgreSQL database.
 
 This installer is for a fresh Credena deployment. To retry an interrupted install where Caddy is already running and `/opt/credena` has yet to be created, choose **Reuse existing Caddy**. If service configuration fails after publishing `/opt/credena`, the installer reports the failed step, prints the admin credentials, and retains the application and its data for recovery. Check the installer output and the Caddy and PHP-FPM journals before resuming configuration.
 
@@ -53,9 +53,9 @@ sudo bash -o pipefail -c 'curl -fsSL https://raw.githubusercontent.com/terborahq
 
 The upgrader fetches the latest Credena source into a temporary directory and removes it when finished. You can also run `sudo bash upgrade.sh` if you already have the script.
 
-The script stages Composer dependencies before putting the panel into maintenance mode. It waits for the monitoring worker, updates the application files, and runs any pending migrations for the database in `.env`. For MariaDB/MySQL created by the installer, it uses local root socket administration so the runtime account keeps its limited permissions.
+The script stages Composer dependencies before putting the panel into maintenance mode. It waits for the monitoring and monthly reporting jobs, updates the application files, and runs any pending migrations for the database in `.env`. For MariaDB/MySQL created by the installer, it uses local root socket administration so the runtime account keeps its limited permissions.
 
-The script reuses the PHP-FPM pool, Caddy site, and monitoring schedule. It preserves `.env` and runtime data in `var/`, including the default SQLite database, sessions, and monitoring data. The generated Twig cache is cleared. Expect a brief panel outage while the script reloads the installed PHP-FPM service and applies the migrations.
+The script reuses the PHP-FPM pool, Caddy site and existing system cron files. It adds the hourly monitoring and monthly report schedules if their files are missing. It preserves `.env` and runtime data in `var/`, including the default SQLite database, sessions, and monitoring data. The generated Twig cache is cleared. Expect a brief panel outage while the script reloads the installed PHP-FPM service and applies the migrations.
 
 The script prints the path to the previous application files on success. If deployment fails after entering maintenance, it attempts to restore those files. Applied database migrations remain in place. Review the failure and rerun the upgrade to finish any pending migrations.
 
@@ -77,6 +77,16 @@ Use `php_value` for the pool's default memory limit so the import handler can ra
 ## Monitoring cron
 
 Both modes enable `cron.service` and create `/etc/cron.d/credena-monitor`. The job runs hourly at minute 17 as the `credena` user and writes to `/opt/credena/var/monitor.log`. Import the monitored inventory in **Settings** and configure the feeds in `/opt/credena/.env` to begin checks. The [monitoring setup instructions](../README.md#schedule-the-monitoring-cron) cover existing installations and schedule changes.
+
+## Monthly report cron
+
+The installer and upgrader create `/etc/cron.d/credena-monthly-reports` if it is missing. For a manual deployment, enable `cron.service` and add this line to that file as `root:root` with mode `0644`. Substitute the installed PHP version and application path as needed.
+
+```cron
+35 15 1 * * credena umask 027; /usr/bin/php8.4 /opt/credena/bin/monthly-reports.php >> /opt/credena/var/monthly-reports.log 2>&1
+```
+
+The job archives the previous complete UTC month. Set `MAIL_DRIVER=smtp` and configure the existing mail settings to deliver the reports. Use the [monthly reporting command](../README.md#monthly-reports) to retry a failed delivery or issue an earlier period.
 
 ## Manual Caddy configuration
 
