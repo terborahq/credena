@@ -64,6 +64,9 @@ final class CasesController extends Controller
         $data = ['case' => $case, 'tabs' => $tabs, 'tab' => $tab, 'domains' => $this->store()->domains($id)];
         if ($tab === 'overview') {
             $data['users'] = (new Accounts(pdo()))->activeAnalysts();
+            if ($case['intake_source'] === 'public') {
+                $data['publicReport'] = $this->store()->publicReport($id);
+            }
         } elseif ($tab === 'timeline') {
             $data['page'] = self::page($query['page'] ?? null);
             $events = $this->store()->timeline($id, $data['page']);

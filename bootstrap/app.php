@@ -53,6 +53,7 @@ $container->set('view', static function () use ($container) {
     $twig->addGlobal('flash', $container->get('flash'));
     $twig->addGlobal('auth', $container->get('auth')->user());
     $twig->addGlobal('canRegister', envi('ALLOW_REGISTRATION', 'true') === 'true' && envi('MAIL_DRIVER') === 'smtp');
+    $twig->addGlobal('hasAbuseContact', trim(envi('ABUSE_OPERATOR_NAME', '')) !== '' || trim(envi('ABUSE_CONTACT_EMAIL', '')) !== '');
     $twig->addGlobal('catalog', [
         'categories' => \App\Models\Catalog::CATEGORIES, 'priorities' => \App\Models\Catalog::PRIORITIES,
         'statuses' => \App\Models\Catalog::STATUSES, 'dispositions' => \App\Models\Catalog::DISPOSITIONS,

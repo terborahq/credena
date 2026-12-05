@@ -22,4 +22,5 @@
   {% if mailEnabled %}<a class="d-inline-block mt-2" href="{{ route('verify.email.resend') }}">Resend verification</a>{% endif %}
 </div>
 {% endif %}
+{% if hasAbuseContact %}<div class="text-center mt-4"><a href="{{ route('abuse') }}">Report domain abuse</a></div>{% endif %}
 {% endblock %}

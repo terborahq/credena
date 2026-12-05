@@ -9,7 +9,7 @@
   <div>
     <div class="d-flex gap-2 flex-wrap align-items-center mb-2"><span class="mono small text-secondary fw-semibold">{{ case.reference }}</span>{{ b.status(case.status,catalog) }} {{ b.priority(case.priority,catalog) }}</div>
     <h1 class="case-title">{{ (domains|first).domain }}</h1>
-    <p>{{ catalog.categories[case.category] }} · {{ catalog.sources[case.source] }}{% if domains|length > 1 %} · {{ domains|length }} domains{% endif %}</p>
+    <p>{{ catalog.categories[case.category] }} · {{ catalog.sources[case.intake_source] }}{% if domains|length > 1 %} · {{ domains|length }} domains{% endif %}</p>
   </div>
   {% if tab != 'timeline' %}<a class="btn btn-primary" href="{{ route('case',{reference:case.reference},{tab:'timeline'}) }}#record-action">{{ i.icon('plus') }} Record action</a>{% endif %}
 </div>

@@ -50,6 +50,14 @@ In **Settings → Users**, an administrator can record a registrar IANA ID for e
 
 Authenticator apps are supported. To enable passkeys, set `WEB_AUTHN_ENABLED=true`, configure `APP_URL` and `APP_DOMAIN`, and set `WEBAUTHN_DUMMY_SECRET` to a random value such as the output of `php -r 'echo bin2hex(random_bytes(32)), PHP_EOL;'`.
 
+## Public abuse reporting
+
+Run the normal database upgrade, then set `ABUSE_OPERATOR_NAME` in `.env` to the name of the registrar or registry operator that receives the reports. Link to `https://<hostname>/abuse` from the operator's public website. The form accepts domain names, a category, actionable evidence and a contact email. Submissions open unassigned **Public abuse report** cases. The original submission and reporter's email are available on the case overview to signed-in staff.
+
+After submission, the receipt lists the operator, reported domains, UTC submission date and case reference. With `MAIL_DRIVER=smtp`, Credena sends the same receipt using the existing mail settings. `ABUSE_CONTACT_EMAIL` optionally publishes an alternative abuse mailbox and sends it a notification containing a link to the internal case. The on-screen receipt remains available if email delivery fails.
+
+The form uses a same-origin ALTCHA widget and verifies a short-lived, single-use challenge on the server. Rate limits apply to challenges, submissions and receipt emails. Credena bundles the [ALTCHA 3.8.0 widget](https://github.com/altcha-org/altcha/tree/v3.8.0) and its [MIT notice](licenses/altcha-widget-mit.txt).
+
 ## Monitored domains
 
 In **Settings**, upload a UTF-8 domain inventory for your registry or registrar. Use one domain per line or a `domain` column in a file with headers. Commas, semicolons, and tabs are supported. The optional headers are `tld`, `registrar_iana_id` and `status`. Leave any optional value blank if it is unavailable.

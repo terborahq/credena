@@ -62,7 +62,7 @@ final class Reports extends Store
             array_push($params, ...$domains);
         }
 
-        $rows = $this->rows('SELECT c.id, c.reference, c.category, c.priority, c.status, c.source,
+        $rows = $this->rows('SELECT c.id, c.reference, c.category, c.priority, c.status, ' . CaseStore::SOURCE_SQL . ' AS source,
                 c.discovered_at, c.updated_at, c.closed_at, u.username AS assignee,
                 d.id AS domain_id, d.domain, d.disposition
             FROM abuse_cases c JOIN case_domains d ON d.case_id = c.id

@@ -1,0 +1,68 @@
+{% extends 'layouts/base.twig' %}
+{% import 'partials/icons.twig' as i %}
+{% block title %}{{ receipt ? 'Abuse report received' : 'Report domain abuse' }} · {{ receipt.operator|default(operator|default('Credena')) }}{% endblock %}
+{% block body_class %}auth-body{% endblock %}
+{% block head %}
+  {% if operator %}<script src="/assets/altcha-3.8.0.min.js" type="module"></script>{% endif %}
+{% endblock %}
+{% block body %}
+<main class="container container-lg py-5">
+  <div class="mx-auto" style="max-width: 58rem">
+    <header class="d-flex justify-content-between align-items-center gap-3 mb-4">
+      <div class="brand">{% include 'partials/brand.twig' %}</div>
+      {% include 'partials/theme-toggle.twig' %}
+    </header>
+    {% if receipt %}
+    <section class="card auth-card">
+      <div class="card-body p-md-5">
+        <h1>Abuse report received</h1>
+        <p class="text-secondary mb-4">Keep this receipt and use its reference if you contact the operator about this report.</p>
+        {% include 'abuse/receipt-details.twig' with receipt only %}
+        <p class="text-secondary mt-3 mb-0">{{ receipt.email_sent ? 'We also sent a copy by email.' : 'Save or print this page to keep a copy of your receipt.' }}</p>
+      </div>
+      <div class="card-footer"><a href="{{ route('abuse') }}" class="btn btn-outline-primary">Report another issue</a></div>
+    </section>
+    {% else %}
+    <div class="row row-cards">
+      <div class="{{ operator ? 'col-lg-8' : 'col-12' }}">
+        <section class="card auth-card">
+          <div class="card-body p-md-4">
+            <h1>Report domain abuse</h1>
+            {% if operator %}<p class="text-secondary mb-4">Send a report to {{ operator }} for review. You’ll receive a receipt after submitting.</p>{% endif %}
+            {% if error %}<div class="alert alert-danger" role="alert">{{ error }}</div>{% endif %}
+            {% if operator %}
+            <form method="post" action="{{ route('abuse.submit') }}" class="d-grid gap-3">
+              {{ csrf.field|raw }}
+              <div><label class="form-label required" for="abuse-email">Your email address</label><input class="form-control" type="email" id="abuse-email" name="reporter_email" autocomplete="email" maxlength="249" value="{{ values.reporter_email }}" required></div>
+              <div><label class="form-label required" for="abuse-domains">Reported domain names</label><textarea class="form-control font-monospace" id="abuse-domains" name="domains" rows="3" maxlength="6000" placeholder="example.test" aria-describedby="abuse-domains-hint" required>{{ values.domains }}</textarea><div class="form-hint" id="abuse-domains-hint">Enter up to 20 names. Put each name on a separate line.</div></div>
+              <div><label class="form-label required" for="abuse-category">Abuse category</label><select class="form-select" id="abuse-category" name="category" required>
+                <option value="">Choose a category</option>{% for id,label in categories %}<option value="{{ id }}" {{ values.category == id ? 'selected' }}>{{ label }}</option>{% endfor %}
+              </select></div>
+              <div><label class="form-label required" for="abuse-evidence">What did you observe?</label><textarea class="form-control" id="abuse-evidence" name="evidence" rows="5" maxlength="5000" aria-describedby="abuse-evidence-hint" required>{{ values.evidence }}</textarea><div class="form-hint" id="abuse-evidence-hint">Include the exact URLs, the date and time with timezone, and any other details that help the abuse team verify the issue.</div></div>
+              <altcha-widget challenge="{{ route('abuse.challenge') }}" auto="onsubmit" workers="2"></altcha-widget>
+              <noscript><p class="text-secondary">Enable JavaScript to complete ALTCHA verification{% if contact %} or use the abuse email contact{% endif %}.</p></noscript>
+              <div><button type="submit" class="btn btn-primary">{{ i.icon('arrow') }} Submit abuse report</button></div>
+            </form>
+            {% else %}
+            <p class="text-secondary mb-0">Online reporting is currently unavailable.{% if contact %} Send your report to <a href="mailto:{{ contact }}">{{ contact }}</a>.{% endif %}</p>
+            {% endif %}
+          </div>
+        </section>
+      </div>
+      {% if operator %}
+      <aside class="col-lg-4">
+        <section class="card auth-card">
+          <div class="card-body">
+            <h2 class="h3">Before you submit</h2>
+            <p class="text-secondary">Include enough evidence to reproduce the observation. Keep passwords, private keys, and payment details out of the report.</p>
+            <p class="text-secondary mb-0">The abuse team uses your email to send the receipt and contact you about this report.</p>
+            {% if contact %}<div class="mt-3 pt-3 border-top"><span class="fw-semibold d-block">Abuse email contact</span><a class="text-break" href="mailto:{{ contact }}">{{ contact }}</a></div>{% endif %}
+          </div>
+        </section>
+      </aside>
+      {% endif %}
+    </div>
+    {% endif %}
+  </div>
+</main>
+{% endblock %}

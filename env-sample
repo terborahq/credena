@@ -23,6 +23,11 @@ MAIL_ENCRYPTION=tls
 MAIL_FROM_ADDRESS=abuse@example.com
 MAIL_FROM_NAME=Credena
 
+# Set the registry or registrar's public name to enable /abuse.
+ABUSE_OPERATOR_NAME=
+# Optional fallback mailbox and recipient for new report notifications.
+ABUSE_CONTACT_EMAIL=
+
 WEB_AUTHN_ENABLED=false
 # Generate with php -r 'echo bin2hex(random_bytes(32)), PHP_EOL;'
 WEBAUTHN_DUMMY_SECRET=

@@ -8,6 +8,7 @@ use App\Controllers\FeedsController;
 use App\Controllers\HomeController;
 use App\Controllers\MonitoringController;
 use App\Controllers\ProfileController;
+use App\Controllers\PublicAbuseController;
 use App\Controllers\ReportArchiveController;
 use App\Controllers\ReportsController;
 use App\Controllers\ShareController;
@@ -28,6 +29,10 @@ $app->map(['GET', 'POST'], '/reset-password', PasswordController::class . ':rese
 $app->post('/webauthn/login/challenge', AuthController::class . ':getLoginChallenge');
 $app->post('/webauthn/login/verify', AuthController::class . ':verifyLogin');
 $app->map(['GET', 'POST'], '/share/{token:[a-f0-9]{64}}', ShareController::class . ':show')->setName('share');
+$app->get('/abuse', PublicAbuseController::class . ':index')->setName('abuse');
+$app->get('/abuse/challenge', PublicAbuseController::class . ':challenge')->setName('abuse.challenge');
+$app->get('/abuse/receipt', PublicAbuseController::class . ':receipt')->setName('abuse.receipt');
+$app->post('/abuse', PublicAbuseController::class . ':submit')->setName('abuse.submit');
 
 $app->group('', function ($routes) {
     $routes->get('/dashboard', HomeController::class . ':dashboard')->setName('home');

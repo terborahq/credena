@@ -16,8 +16,8 @@ final class Statistics extends Store
             WHERE c.discovered_at >= ? AND c.discovered_at < ?' . $scope . ' GROUP BY c.category ORDER BY total DESC, label', $params);
         $statuses = $this->rows('SELECT c.status AS label, COUNT(*) AS total FROM abuse_cases c
             WHERE c.discovered_at >= ? AND c.discovered_at < ?' . $scope . ' GROUP BY c.status ORDER BY label', $params);
-        $origins = $this->rows('SELECT c.source AS label, COUNT(*) AS total FROM abuse_cases c
-            WHERE c.discovered_at >= ? AND c.discovered_at < ?' . $scope . ' GROUP BY c.source ORDER BY label', $params);
+        $origins = $this->rows('SELECT ' . CaseStore::SOURCE_SQL . ' AS label, COUNT(*) AS total FROM abuse_cases c
+            WHERE c.discovered_at >= ? AND c.discovered_at < ?' . $scope . ' GROUP BY 1 ORDER BY label', $params);
         $caseWindow = 'c.discovered_at >= ? AND c.discovered_at < ?' . ($tld === '' ? '' : ' AND d.tld = ?');
         $domains = (int) $this->query("SELECT COUNT(DISTINCT d.domain) FROM case_domains d JOIN abuse_cases c ON c.id = d.case_id
             WHERE $caseWindow", $params)->fetchColumn();
@@ -56,7 +56,7 @@ final class Statistics extends Store
     public function caseDomains(int $from, int $until, string $tld): iterable
     {
         $params = $tld === '' ? [$from, $until] : [$from, $until, $tld];
-        $statement = $this->query('SELECT c.reference, d.domain, c.category, c.priority, c.status, c.source, c.discovered_at, d.disposition
+        $statement = $this->query('SELECT c.reference, d.domain, c.category, c.priority, c.status, ' . CaseStore::SOURCE_SQL . ' AS source, c.discovered_at, d.disposition
             FROM case_domains d JOIN abuse_cases c ON c.id = d.case_id
             WHERE c.discovered_at >= ? AND c.discovered_at < ?' . ($tld === '' ? '' : ' AND d.tld = ?')
             . ' ORDER BY c.discovered_at, c.id, d.domain', $params);
