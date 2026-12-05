@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Lib\CaseAction;
 use App\Lib\DomainEvidence;
 use App\Monitoring\Sighting;
 use InvalidArgumentException;
@@ -94,9 +95,18 @@ final class CaseStore extends Store
     public function timeline(int $caseId, int $page = 1): array
     {
         $offset = ($page - 1) * 51;
-        return $this->rows("SELECT e.*, u.username, d.domain
+        return $this->rows("SELECT e.*, a.*, u.username, d.domain
             FROM case_events e LEFT JOIN users u ON e.actor_id = u.id LEFT JOIN case_domains d ON d.id = e.domain_id
+            LEFT JOIN case_action_details a ON a.event_id = e.id
             WHERE e.case_id = ? ORDER BY e.occurred_at DESC, e.id DESC LIMIT 52 OFFSET $offset", [$caseId]);
+    }
+
+    public function registrarReferrals(int $caseId): array
+    {
+        return $this->rows("SELECT e.id, d.domain, a.registrar FROM case_events e
+            JOIN case_action_details a ON a.event_id = e.id JOIN case_domains d ON d.id = e.domain_id
+            WHERE e.case_id = ? AND e.event_type = 'action' AND e.action_type = 'refer_registrar'
+            ORDER BY e.occurred_at DESC, e.id DESC", [$caseId]);
     }
 
     public function evidence(int $caseId, int $domainId): ?array
@@ -393,11 +403,31 @@ final class CaseStore extends Store
     public function recordAction(int $caseId, int $actor, array $action): void
     {
         $this->write($caseId, function () use ($caseId, $actor, $action) {
-            if ($action['domain_id']) {
-                $this->requireDomain($caseId, $action['domain_id']);
+            $domainId = $action['domain_id'];
+            if ($action['action_type'] === 'referral_followup') {
+                $referral = $this->row("SELECT e.domain_id, e.occurred_at FROM case_events e JOIN case_action_details a ON a.event_id = e.id
+                    WHERE e.id = ? AND e.case_id = ? AND e.event_type = 'action' AND e.action_type = 'refer_registrar'",
+                    [$action['related_event_id'], $caseId]);
+                if (!$referral) {
+                    throw new InvalidArgumentException('Choose a registrar referral for this case.');
+                }
+                if ($action['occurred_at'] < (int) $referral['occurred_at']) {
+                    throw new InvalidArgumentException('Verification time cannot precede the referral.');
+                }
+                $domainId = (int) $referral['domain_id'];
+            } elseif ($action['action_type'] === 'refer_registrar' && $domainId === null) {
+                throw new InvalidArgumentException('Choose the domain being referred to its sponsoring registrar.');
             }
-            $this->event($caseId, 'action', $action['detail'], $actor, $action['domain_id'],
-                $action['occurred_at'], $action['action_type'], $action['outcome']);
+            if ($domainId !== null) {
+                $this->requireDomain($caseId, $domainId);
+            }
+            $eventId = $this->event($caseId, 'action', $action['detail'], $actor, $domainId, $action['occurred_at'], $action['action_type'], $action['outcome']);
+            $details = array_intersect_key($action, array_flip(CaseAction::EXTRA_FIELDS));
+            if ($details) {
+                $columns = implode(', ', array_keys($details));
+                $params = implode(', ', array_fill(0, count($details) + 1, '?'));
+                $this->query("INSERT INTO case_action_details (event_id, $columns) VALUES ($params)", [$eventId, ...array_values($details)]);
+            }
         });
     }
 
@@ -567,9 +597,9 @@ final class CaseStore extends Store
     }
 
     private function event(int $caseId, string $type, string $detail, ?int $actor, ?int $domainId = null,
-        ?int $occurredAt = null, ?string $action = null, ?string $outcome = null): void
+        ?int $occurredAt = null, ?string $action = null, ?string $outcome = null): int
     {
-        $this->insert('case_events', [
+        return $this->insert('case_events', [
             'case_id' => $caseId, 'event_type' => $type, 'detail' => $detail, 'actor_id' => $actor, 'domain_id' => $domainId,
             'action_type' => $action, 'outcome' => $outcome, 'occurred_at' => $occurredAt ?? time(), 'recorded_at' => time(),
         ]);

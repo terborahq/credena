@@ -2,6 +2,7 @@
 
 namespace App\Controllers;
 
+use App\Lib\CaseAction;
 use App\Lib\Input;
 use App\Models\Accounts;
 use App\Models\CaseStore;
@@ -72,6 +73,13 @@ final class CasesController extends Controller
             $events = $this->store()->timeline($id, $data['page']);
             $data['older'] = count($events) > 51;
             $data['events'] = array_slice($events, 0, 51);
+            $data['referrals'] = $this->store()->registrarReferrals($id);
+            $draft = $_SESSION['case_action_draft'] ?? null;
+            $data['actionInput'] = [];
+            if ($draft && $draft['reference'] === $case['reference']) {
+                $data['actionInput'] = $draft['input'];
+                unset($_SESSION['case_action_draft']);
+            }
         } else {
             $data['shares'] = $this->store()->shares($id);
             $shares = array_column($data['shares'], null, 'id');
@@ -114,13 +122,7 @@ final class CasesController extends Controller
                     break;
                 case 'action':
                     $tab = 'timeline';
-                    $store->recordAction($id, $actor, [
-                        'domain_id' => Input::id($data['domain_id'] ?? null, 'domain', true),
-                        'detail' => Input::text($data['detail'] ?? null, 'Action details', 5000),
-                        'occurred_at' => Input::dateTime($data['occurred_at'] ?? null, 'Action time', time()),
-                        'action_type' => Input::choice($data['action_type'] ?? null, Catalog::ACTIONS, 'action'),
-                        'outcome' => Input::choice($data['outcome'] ?? null, Catalog::OUTCOMES, 'outcome'),
-                    ]);
+                    $store->recordAction($id, $actor, CaseAction::fromInput($data));
                     $message = 'Action recorded on the threat timeline.';
                     break;
                 case 'message':
@@ -147,6 +149,12 @@ final class CasesController extends Controller
             flash('success', $message);
         } catch (InvalidArgumentException $exception) {
             flash('error', $exception->getMessage());
+            if ($args['operation'] === 'action') {
+                $fields = array_flip(['action_type', 'domain_id', 'detail', 'occurred_at', 'outcome', ...CaseAction::EXTRA_FIELDS]);
+                $input = array_filter(array_intersect_key($data, $fields), static fn($value) => is_string($value) && mb_check_encoding($value));
+                $_SESSION['case_action_draft'] = ['reference' => $case['reference'], 'input' => array_map(
+                    static fn(string $value) => mb_substr($value, 0, 5000), $input)];
+            }
         }
         return $this->back($response, $case['reference'], $tab, $thread);
     }

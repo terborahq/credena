@@ -3,6 +3,7 @@
 // Slim / Twig application wiring adapted from Argora Foundry (MIT).
 
 use App\Auth\Auth;
+use App\Lib\CaseAction;
 use App\Lib\DomainEvidence;
 use App\Models\CaseStore;
 use DI\Container;
@@ -60,6 +61,9 @@ $container->set('view', static function () use ($container) {
         'sources' => \App\Models\Catalog::SOURCES, 'registrationSources' => \App\Models\Catalog::REGISTRATION_SOURCES,
         'actions' => \App\Models\Catalog::ACTIONS, 'outcomes' => \App\Models\Catalog::OUTCOMES, 'events' => \App\Models\Catalog::EVENTS,
     ]);
+    $twig->addGlobal('caseAction', ['evidence' => CaseAction::EVIDENCE, 'decisions' => CaseAction::DECISIONS,
+        'delivery' => CaseAction::DELIVERY, 'verification' => CaseAction::VERIFICATION, 'detailLabels' => CaseAction::DETAIL_LABELS]);
+    $twig->addFunction(new TwigFunction('action_details', CaseAction::auditDetails(...)));
     $twig->addGlobal('now', time());
     $twig->addFilter(new \Twig\TwigFilter('pretty_json', static function (string $value): string {
         $decoded = json_decode($value);

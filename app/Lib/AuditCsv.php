@@ -85,6 +85,14 @@ final class AuditCsv
                     $target = $case['domains'][$action['domain_id']]['domain'] ?? '';
                     $write(['Action', $target, $case['category'], $case['reference'], $action['id'], '', '',
                         self::date($action['occurred_at']), '', $action['action_type'], $action['outcome'], $action['detail']]);
+                    $details = CaseAction::auditDetails($action);
+                    if (isset($action['username'])) {
+                        $details['Recorded by'] = $action['username'];
+                    }
+                    foreach ($details as $field => $value) {
+                        $write(['Action detail', $target, $case['category'], $case['reference'], $action['id'], '', $field,
+                            self::date($action['occurred_at']), '', '', '', $value]);
+                    }
                 }
             }
             rewind($stream);

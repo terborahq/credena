@@ -1,5 +1,40 @@
 'use strict';
 
+const actionForm = document.getElementById('record-action');
+if (actionForm) {
+    const action = actionForm.elements.action_type;
+    const assessment = actionForm.elements.evidence_status;
+    const detailLabels = JSON.parse(actionForm.dataset.detailLabels);
+    const syncActionFields = () => {
+        const type = action.value;
+        actionForm.querySelectorAll('[data-for-actions], [data-except-actions]').forEach((field) => {
+            const allowed = field.dataset.forActions;
+            const hidden = allowed ? !allowed.split(' ').includes(type) : field.dataset.exceptActions.split(' ').includes(type);
+            field.hidden = hidden;
+            field.disabled = hidden;
+        });
+        actionForm.querySelector('#actionable-time').hidden = assessment.value !== 'actionable';
+        actionForm.elements.actionable_at.disabled = assessment.value !== 'actionable';
+        const referral = type === 'refer_registrar';
+        const review = type === 'review_evidence';
+        const followUp = type === 'referral_followup';
+        actionForm.elements.domain_id.required = referral;
+        actionForm.elements.registrar.required = referral;
+        actionForm.elements.delivery_status.required = referral;
+        actionForm.elements.follow_up_at.required = referral;
+        actionForm.elements.evidence.required = review || referral;
+        assessment.required = review;
+        actionForm.elements.decision.required = review;
+        actionForm.elements.collateral.required = review;
+        actionForm.elements.related_event_id.required = followUp;
+        actionForm.elements.verification.required = followUp;
+        actionForm.querySelector('label[for="detail"]').textContent = detailLabels[type] || 'Details';
+    };
+    action.addEventListener('change', syncActionFields);
+    assessment.addEventListener('change', syncActionFields);
+    syncActionFields();
+}
+
 document.querySelectorAll('[data-copy]').forEach((button) => {
     button.addEventListener('click', async () => {
         const input = document.getElementById(button.dataset.copy);

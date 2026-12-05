@@ -18,6 +18,10 @@ final class Catalog
     public const SOURCES = ['manual' => 'Manual report', 'monitoring' => 'Monitoring', 'public' => 'Public abuse report'];
     public const REGISTRATION_SOURCES = ['rdap' => 'RDAP', 'whois' => 'WHOIS', 'other' => 'Other'];
     public const ACTIONS = [
+        'review_evidence' => 'Actionable evidence review',
+        'refer_registrar' => 'Sponsoring registrar referral',
+        'referral_followup' => 'Registrar referral follow-up',
+        'registry_action' => 'Direct registry action',
         'investigate' => 'Reviewed evidence',
         'contact_registrar' => 'Contacted registrar',
         'contact_registrant' => 'Contacted registrant',
