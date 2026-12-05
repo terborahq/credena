@@ -50,11 +50,9 @@ $container->set('view', static function () use ($container) {
         'cache' => envi('APP_ENV') === 'local' ? false : dirname(__DIR__) . '/var/twig',
     ]);
     $twig = $view->getEnvironment();
-    $twig->addGlobal('logoPath', '/static/credena.svg');
     $twig->addGlobal('flash', $container->get('flash'));
     $twig->addGlobal('auth', $container->get('auth')->user());
     $twig->addGlobal('canRegister', envi('ALLOW_REGISTRATION', 'true') === 'true' && envi('MAIL_DRIVER') === 'smtp');
-    $twig->addGlobal('screen_mode', $_SESSION['screen_mode'] ?? 'light');
     $twig->addGlobal('catalog', [
         'categories' => \App\Models\Catalog::CATEGORIES, 'priorities' => \App\Models\Catalog::PRIORITIES,
         'statuses' => \App\Models\Catalog::STATUSES, 'dispositions' => \App\Models\Catalog::DISPOSITIONS,

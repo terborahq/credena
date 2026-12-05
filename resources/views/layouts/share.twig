@@ -3,7 +3,13 @@
 {% block body_class %}auth-body{% endblock %}
 {% block body %}
 <div class="page">
-  <header class="navbar panel-top"><div class="container" style="max-width:900px"><span class="brand d-inline-flex"><img src="{{ logoPath }}" alt="" width="36" height="36"> Credena</span><span class="text-secondary ms-auto">Shared case</span></div></header>
+  <header class="navbar panel-top">
+    <div class="container flex-nowrap gap-2" style="max-width:900px">
+      <span class="brand">{% include 'partials/brand.twig' %}</span>
+      <span class="text-secondary ms-auto">Shared case</span>
+      {% include 'partials/theme-toggle.twig' %}
+    </div>
+  </header>
   <main class="container py-4 py-md-5" style="max-width:900px">{% block content %}{% endblock %}</main>
 </div>
 {% endblock %}

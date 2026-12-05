@@ -26,12 +26,4 @@ final class HomeController extends Controller
         }
         return view($response, 'dashboard.twig', $this->container->get(CaseStore::class)->dashboard((int) auth()->getUserId()));
     }
-
-    public function theme(Request $request, Response $response): Response
-    {
-        $_SESSION['screen_mode'] = ($_SESSION['screen_mode'] ?? 'light') === 'dark' ? 'light' : 'dark';
-        $allowed = ['home', 'domains', 'settings', 'feeds', 'cases', 'reports', 'statistics', 'profile', 'users'];
-        $return = ((array) $request->getParsedBody())['next'] ?? '';
-        return $response->withHeader('Location', route(in_array($return, $allowed, true) ? $return : 'home'))->withStatus(303);
-    }
 }

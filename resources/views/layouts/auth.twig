@@ -4,7 +4,10 @@
 {% block body %}
 <div class="page page-center">
   <main class="container container-tight py-5">
-    <div class="text-center mb-4"><a class="brand d-inline-flex" href="{{ route('index') }}"><img src="{{ logoPath }}" alt="" width="42" height="42"> Credena</a></div>
+    <div class="auth-brand position-relative d-flex align-items-center justify-content-center mb-4">
+      <a class="brand" href="{{ route('index') }}">{% include 'partials/brand.twig' %}</a>
+      <div class="position-absolute end-0">{% include 'partials/theme-toggle.twig' %}</div>
+    </div>
     {% include 'partials/flash.twig' %}
     {% block content %}{% endblock %}
   </main>
