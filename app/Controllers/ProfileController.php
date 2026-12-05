@@ -3,6 +3,7 @@
 namespace App\Controllers;
 
 use App\Auth\Auth;
+use App\Lib\ReportMetadata;
 use App\Models\Accounts;
 use DI\Container;
 use Pinga\Auth\TooManyRequestsException;
@@ -45,8 +46,9 @@ final class ProfileController extends Controller
     public function rename(Request $request, Response $response): Response
     {
         try {
-            $name = Accounts::username(((array) $request->getParsedBody())['username'] ?? null);
-            (new Accounts(pdo()))->rename((int) auth()->getUserId(), $name);
+            $input = (array) $request->getParsedBody();
+            $name = Accounts::username($input['username'] ?? null);
+            (new Accounts(pdo()))->rename((int) auth()->getUserId(), $name, ReportMetadata::signatureInput($input));
             $_SESSION['auth_username'] = $name;
             flash('success', 'Profile updated.');
         } catch (\InvalidArgumentException $error) {

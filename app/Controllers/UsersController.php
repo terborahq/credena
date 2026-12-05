@@ -3,6 +3,7 @@
 namespace App\Controllers;
 
 use App\Lib\Input;
+use App\Lib\ReportMetadata;
 use App\Models\Accounts;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
@@ -36,7 +37,8 @@ final class UsersController extends Controller
         if ($request->getMethod() === 'POST') {
             $data = (array) $request->getParsedBody();
             $values = array_replace($values, array_filter(
-                array_intersect_key($data, array_flip(['email','username','roles_mask','verified','status','panel_access'])),
+                array_intersect_key($data, array_flip(['email','username','roles_mask','verified','status','panel_access',
+                    'registrar_iana_id','signature_name','signature_role','signature_contact'])),
                 'is_string'
             ));
             try {
@@ -51,15 +53,19 @@ final class UsersController extends Controller
                 }
                 $accounts = new Accounts(pdo());
                 $actor = (int) auth()->getUserId();
+                $reportProfile = ReportMetadata::signatureInput($data);
+                if (array_key_exists('registrar_iana_id', $data)) {
+                    $reportProfile['registrar_iana_id'] = ReportMetadata::registrarIanaId($data['registrar_iana_id']);
+                }
                 if ($user) {
                     $changes = [
                         'email' => Input::email($data['email'] ?? $user['email']), 'username' => $name,
                         'role' => $role, 'verified' => $verified, 'status' => $status, 'access' => $access,
                     ];
                     $accounts->update((int) $user['id'], $actor, $changes, $password === '' ? null : $password,
-                        ($data['clear_mfa'] ?? '') === 'yes');
+                        ($data['clear_mfa'] ?? '') === 'yes', $reportProfile);
                 } else {
-                    $id = $accounts->create($data['email'] ?? null, $name, $password, $role, $verified, $status, $access);
+                    $id = $accounts->create($data['email'] ?? null, $name, $password, $role, $verified, $status, $access, $reportProfile);
                     $accounts->audit($actor, 'user.create', 'user:' . $id);
                 }
                 flash('success', $user ? 'User updated.' : 'User created.');

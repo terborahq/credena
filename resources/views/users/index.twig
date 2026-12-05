@@ -10,12 +10,13 @@
 <div class="card">
   <div class="card-header section-heading"><h2 class="card-title">Workspace users</h2><span class="text-secondary ms-auto">{{ users|length }} users</span></div>
   <div class="table-responsive"><table class="table table-vcenter card-table table-hover">
-    <thead><tr><th>User</th><th>Role</th><th>Access</th><th>Email</th><th>Last sign-in (UTC)</th><th class="w-1"></th></tr></thead>
+    <thead><tr><th>User</th><th>Role</th><th>Registrar IANA ID</th><th>Access</th><th>Email</th><th>Last sign-in (UTC)</th><th class="w-1"></th></tr></thead>
     <tbody>{% for user in users %}
       {% set state = user.status ? 'Suspended' : (user.panel_access ? 'Approved' : 'Awaiting approval') %}
       <tr>
         <td><div class="d-flex align-items-center gap-2"><span class="avatar avatar-sm bg-teal-lt">{{ user.username|slice(0,2)|upper }}</span><div><a href="{{ route('user.edit',{id:user.id}) }}" class="fw-semibold">{{ user.username }}</a><div class="small text-secondary">{{ user.email }}</div></div></div></td>
         <td>{{ user.roles_mask == 0 ? 'Administrator' : 'Analyst' }}</td>
+        <td>{{ user.registrar_iana_id ?? '—' }}</td>
         <td><span class="badge bg-{{ user.status ? 'red' : (user.panel_access ? 'teal' : 'yellow') }}-lt">{{ state }}</span></td>
         <td><span class="badge bg-{{ user.verified ? 'teal' : 'yellow' }}-lt">{{ user.verified ? 'Verified' : 'Unverified' }}</span></td>
         <td class="text-secondary text-nowrap">{{ user.last_login ? user.last_login|date('M j, Y H:i','UTC') : 'Never' }}</td>

@@ -46,6 +46,8 @@ Set `MAIL_DRIVER=smtp` and configure the SMTP settings in `.env` to enable verif
 
 Self-registered users verify their address and await approval. Administrators can create accounts, review pending users, assign roles, suspend access, update another user’s email, set a new password and clear a lost sign-in method. Approved analysts and administrators work in the same case queue. The installation serves one team. Only administrators can manage users.
 
+In **Settings → Users**, an administrator can record a registrar IANA ID for each account. Contacts from the same registrar can share an ID. This value identifies the account in profiles and signed reports. Users can edit their own **Report signature** under **Profile**, with a display name, role or team, and optional work contact.
+
 Authenticator apps are supported. To enable passkeys, set `WEB_AUTHN_ENABLED=true`, configure `APP_URL` and `APP_DOMAIN`, and set `WEBAUTHN_DUMMY_SECRET` to a random value such as the output of `php -r 'echo bin2hex(random_bytes(32)), PHP_EOL;'`.
 
 ## Monitored domains
@@ -167,6 +169,8 @@ Install `fonts-dejavu-core` to embed DejaVu Sans and preserve supported Unicode 
 After running the [database upgrade](#upgrade-an-existing-installation), open **Reports → Audit archive**. An administrator can issue both a PDF and CSV for one TLD and an inclusive UTC date range, including a period with zero findings. Approved workspace users can download the saved files. Issuing the same TLD and dates opens the latest archived version. To replace figures or assessments for that period, open its latest version and issue a correction with a reason. Credena saves the correction as a new version linked to its predecessor.
 
 The archive stores the issued files and their SHA-256 checksums in the database. Each version keeps the figures, case status and assessment captured when it was issued. The CSV ties findings to case references, sighting IDs, recorded monitoring runs and action IDs. It also lists runs that finished in the selected TLD and period where coverage records identify that scope. A unique finding groups discoveries and sightings by domain and abuse category. Sighting records and positive feed-run observations have separate counts. A case with only a follow-up action in the period appears in the action history.
+
+Panel exports include the signed-in user's report signature and registrar ID when set. Period PDFs and manually issued audit reports also accept an optional period note. Each archived version keeps the signature, registrar ID and note captured at issuance. Monthly personal reports use the recipient's report signature. Automated workspace and TLD reports identify the monthly job as their issuer.
 
 Exact feed-run observation history starts after the migration. Older sightings can supply their stored first and latest dates and the latest known run when available. Back up the database to retain issued versions and their artifacts.
 

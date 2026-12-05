@@ -52,6 +52,7 @@
                 {% for id,label in catalog.statuses %}<option value="{{ id }}" {{ fields.status == id ? 'selected' }}>{{ label }}</option>{% endfor %}
               </select>
             </div>
+            <div class="col-12"><label class="form-label" for="report-period-note">Period note <span class="text-secondary">(optional)</span></label><textarea class="form-control" id="report-period-note" name="period_note" rows="2" maxlength="500">{{ fields.period_note }}</textarea></div>
           </div>
           <div class="form-hint mt-2">A period can span up to 366 days. The current queue covers open and pending cases across all dates.</div>
         </fieldset>

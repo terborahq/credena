@@ -66,7 +66,7 @@ final class ReportPdf
             $this->line('Exact domain scope: ' . implode(', ', $domains), 9);
         }
         $audit = isset($report['findings']);
-        if ($issue === null) {
+        if (!isset($issue['issued_at'], $issue['issuer'])) {
             $this->line('Generated ' . self::date(time()) . ' UTC', 9, false, $this->muted);
         } else {
             if (isset($issue['id'])) {
@@ -75,6 +75,20 @@ final class ReportPdf
             $this->line('Issued ' . self::date($issue['issued_at']) . ' UTC by ' . $issue['issuer'], 9, false, $this->muted);
             if (isset($issue['correction_reason'])) {
                 $this->line('Supersedes ' . $issue['supersedes_id'] . ' / ' . $issue['correction_reason'], 9);
+            }
+        }
+        $signature = array_filter([$issue['signature_name'] ?? null, $issue['signature_role'] ?? null, $issue['signature_contact'] ?? null],
+            static fn($value) => $value !== null && $value !== '');
+        if ($signature) {
+            $this->line('Report signature / ' . implode('  /  ', $signature), 10);
+        }
+        if (isset($issue['registrar_iana_id'])) {
+            $this->line('Registrar IANA ID ' . $issue['registrar_iana_id'], 9, false, $this->muted);
+        }
+        if (isset($issue['period_note'])) {
+            $this->line('Period note', 10, true);
+            foreach (preg_split('/\R/u', $issue['period_note']) as $line) {
+                $this->line($line, 10);
             }
         }
 

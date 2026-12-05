@@ -3,7 +3,9 @@
 namespace App\Models;
 
 use App\Lib\Input;
+use App\Lib\ReportMetadata;
 use InvalidArgumentException;
+use PDO;
 use PDOException;
 
 final class Accounts extends Store
@@ -13,14 +15,16 @@ final class Accounts extends Store
 
     public function account(int $id): ?array
     {
-        return $this->row('SELECT id,email,username,status,verified,roles_mask,panel_access,auth_method,tfa_secret,
-            force_logout,registered,last_login FROM users WHERE id = ?', [$id]);
+        return $this->row('SELECT u.id, email, username, status, verified, roles_mask, panel_access, auth_method, tfa_secret,
+            force_logout, registered, last_login, p.registrar_iana_id, p.signature_name, p.signature_role, p.signature_contact
+            FROM users u LEFT JOIN user_report_profiles p ON p.user_id = u.id WHERE u.id = ?', [$id]);
     }
 
     public function all(): array
     {
-        return $this->rows('SELECT id, email, username, status, panel_access, verified, roles_mask, last_login
-            FROM users ORDER BY panel_access, username, id');
+        return $this->rows('SELECT u.id, email, username, status, panel_access, verified, roles_mask, last_login,
+            p.registrar_iana_id, p.signature_name, p.signature_role, p.signature_contact
+            FROM users u LEFT JOIN user_report_profiles p ON p.user_id = u.id ORDER BY panel_access, username, u.id');
     }
 
     public function activeAnalysts(): array
@@ -43,16 +47,22 @@ final class Accounts extends Store
         return $name;
     }
 
-    public function create(mixed $email, mixed $name, mixed $password, int $role, int $verified, int $status, int $access): int
+    public function create(mixed $email, mixed $name, mixed $password, int $role, int $verified, int $status, int $access,
+        array $reportProfile = []): int
     {
         $email = Input::email($email);
         $name = self::username($name);
         $hash = $this->hash($password);
         try {
-            return $this->insert('users', [
+            $user = [
                 'email' => $email, 'username' => $name, 'password' => $hash, 'roles_mask' => $role,
                 'verified' => $verified, 'status' => $status, 'panel_access' => $access, 'registered' => time(),
-            ]);
+            ];
+            return $this->transaction(function () use ($user, $reportProfile) {
+                $id = $this->insert('users', $user);
+                $this->saveReportProfile($id, $reportProfile);
+                return $id;
+            });
         } catch (PDOException $error) {
             if (str_starts_with($error->getCode(), '23')) {
                 throw new InvalidArgumentException('This email address is already registered.');
@@ -61,7 +71,7 @@ final class Accounts extends Store
         }
     }
 
-    public function update(int $id, int $actor, array $changes, ?string $password, bool $clearMfa): void
+    public function update(int $id, int $actor, array $changes, ?string $password, bool $clearMfa, array $reportProfile = []): void
     {
         ['email' => $email, 'username' => $name, 'role' => $role, 'verified' => $verified,
             'status' => $status, 'access' => $access] = $changes;
@@ -70,9 +80,9 @@ final class Accounts extends Store
         }
         $hash = $password === null ? null : $this->hash($password);
         try {
-            $this->transaction(function () use ($id, $actor, $email, $name, $role, $verified, $status, $access, $hash, $clearMfa) {
+            $this->transaction(function () use ($id, $actor, $email, $name, $role, $verified, $status, $access, $hash, $clearMfa, $reportProfile) {
                 // Lock active administrator records before checking management authority.
-                $driver = $this->pdo->getAttribute(\PDO::ATTR_DRIVER_NAME);
+                $driver = $this->pdo->getAttribute(PDO::ATTR_DRIVER_NAME);
                 if ($driver === 'sqlite') {
                     $this->query('UPDATE users SET panel_access = panel_access WHERE id = ?', [$actor]);
                 }
@@ -94,6 +104,7 @@ final class Accounts extends Store
                     || (int) $current['roles_mask'] !== $role;
                 $this->query('UPDATE users SET email = ?, username = ?, roles_mask = ?, verified = ?, status = ?, panel_access = ?,
                     force_logout = force_logout + ? WHERE id = ?', [$email, $name, $role, $verified, $status, $access, (int) $revoke, $id]);
+                $this->saveReportProfile($id, $reportProfile);
                 if ($hash) {
                     $this->query('UPDATE users SET password = ? WHERE id = ?', [$hash, $id]);
                 }
@@ -120,9 +131,30 @@ final class Accounts extends Store
         }
     }
 
-    public function rename(int $id, string $name): void
+    public function rename(int $id, string $name, array $signature = []): void
     {
-        $this->query('UPDATE users SET username = ? WHERE id = ?', [$name, $id]);
+        $this->transaction(function () use ($id, $name, $signature) {
+            $this->query('UPDATE users SET username = ? WHERE id = ?', [$name, $id]);
+            unset($signature['registrar_iana_id']);
+            $this->saveReportProfile($id, $signature);
+        });
+    }
+
+    private function saveReportProfile(int $id, array $profile): void
+    {
+        $fields = array_intersect_key($profile, ReportMetadata::LABELS);
+        unset($fields['period_note']);
+        if (!$fields) {
+            return;
+        }
+        $columns = implode(', ', array_keys($fields));
+        $params = implode(', ', array_fill(0, count($fields) + 1, '?'));
+        $mysql = $this->pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql';
+        $conflict = $mysql ? 'ON DUPLICATE KEY UPDATE ' : 'ON CONFLICT (user_id) DO UPDATE SET ';
+        $updates = array_map(static fn(string $field) => $mysql ? "$field = VALUES($field)" : "$field = excluded.$field",
+            array_keys($fields));
+        $this->query("INSERT INTO user_report_profiles (user_id, $columns) VALUES ($params) $conflict" . implode(', ', $updates),
+            [$id, ...array_values($fields)]);
     }
 
     public function useTotpStep(int $id, string $secret, int $step): bool

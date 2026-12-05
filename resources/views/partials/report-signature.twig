@@ -1,0 +1,9 @@
+<fieldset class="border-top pt-3">
+  <legend class="form-label">Report signature</legend>
+  <div class="row g-3">
+    <div class="col-md-6"><label class="form-label" for="signature-name">Display name</label><input class="form-control" id="signature-name" name="signature_name" value="{{ account.signature_name }}" maxlength="80"></div>
+    <div class="col-md-6"><label class="form-label" for="signature-role">Role or team</label><input class="form-control" id="signature-role" name="signature_role" value="{{ account.signature_role }}" maxlength="100"></div>
+    <div class="col-12"><label class="form-label" for="signature-contact">Work contact <span class="text-secondary">(optional)</span></label><input class="form-control" id="signature-contact" name="signature_contact" value="{{ account.signature_contact }}" maxlength="120"></div>
+  </div>
+  <p class="form-hint mt-2 mb-0">These details appear on report exports. Use a work contact you can share with report recipients.</p>
+</fieldset>

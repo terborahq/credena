@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Lib\AuditCsv;
 use App\Lib\Mail;
+use App\Lib\ReportMetadata;
 use App\Lib\ReportPdf;
 use PDO;
 
@@ -54,7 +55,7 @@ final class MonthlyReports extends Store
                 $report = $reports->auditPeriod($from, $until, assignee: $id);
                 $label = 'Cases assigned to ' . $account['username'];
                 $issue = ['period_from' => $from, 'period_until' => $until, 'scope' => $label,
-                    'issued_at' => time(), 'issuer' => self::ISSUER];
+                    'issued_at' => time(), 'issuer' => self::ISSUER] + ReportMetadata::fromAccount($account);
                 $pdf = (new ReportPdf())->render($report, $period, [$label], [], $until, $issue);
                 $csv = AuditCsv::render($report, $issue);
                 $files = self::files("credena-assigned-$month", $pdf, $csv);

@@ -18,12 +18,14 @@
     <div class="col-md-6">{{ f.select('panel_access','Approval',{0:'Awaiting approval',1:'Approved'},user.panel_access) }}</div>
     <div class="col-md-6">{{ f.select('status','Account status',{0:'Enabled',5:'Suspended'},user.status) }}</div>
     <div class="col-md-6">{{ f.select('verified','Email verification',{0:'Unverified',1:'Verified'},user.verified) }}</div>
+    <div class="col-12"><label class="form-label" for="registrar-iana-id">Registrar IANA ID</label><input class="form-control" id="registrar-iana-id" name="registrar_iana_id" value="{{ user.registrar_iana_id }}" inputmode="numeric" pattern="[0-9]{1,10}" maxlength="10"><div class="form-hint">Optional. Use the same ID for contacts at the same registrar.</div></div>
     {% if not editing or auth.id != user.id %}
     <div class="col-md-6"><label class="form-label {{ editing ? '' : 'required' }}" for="password">{{ editing ? 'New password' : 'Password' }}</label><input class="form-control" id="password" name="password" type="password" minlength="12" maxlength="255" autocomplete="new-password" {{ editing ? '' : 'required' }}>
       {% if editing %}<div class="form-hint">Leave blank to keep the current password.</div>{% endif %}</div>
     <div class="col-md-6"><label class="form-label" for="password_confirmation">Confirm password</label><input class="form-control" id="password_confirmation" name="password_confirmation" type="password" minlength="12" maxlength="255" autocomplete="new-password" {{ editing ? '' : 'required' }}></div>
     {% if editing and user.auth_method != 'password' %}<div class="col-12"><label class="form-check"><input class="form-check-input" type="checkbox" name="clear_mfa" value="yes"><span class="form-check-label">Clear the authenticator or passkeys and require password sign-in</span></label></div>{% endif %}
     {% endif %}
+    <div class="col-12">{% include 'partials/report-signature.twig' with {account:user} only %}</div>
   </div></div>
   <div class="card-footer text-end"><a class="btn btn-ghost-secondary" href="{{ route('users') }}">Cancel</a> <button class="btn btn-primary">{{ editing ? 'Save user' : 'Create user' }}</button></div>
 </form>
