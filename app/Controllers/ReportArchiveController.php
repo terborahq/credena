@@ -46,7 +46,7 @@ final class ReportArchiveController extends Controller
         try {
             $input = (array) $request->getParsedBody();
             $reason = Input::text($input['reason'] ?? null, 'Correction reason', 500);
-            $issue = $store->issue($previous['tld'], (int) $previous['period_from'], (int) $previous['period_until'],
+            $issue = $store->issue($previous['tld'] === '' ? null : $previous['tld'], (int) $previous['period_from'], (int) $previous['period_until'],
                 $this->issuer(), $previous['id'], $reason);
         } catch (InvalidArgumentException $error) {
             return $this->detail($response->withStatus(422), $previous, $error->getMessage());
@@ -64,7 +64,7 @@ final class ReportArchiveController extends Controller
         $format = $args['format'];
         $start = gmdate('Y-m-d', (int) $issue['period_from']);
         $end = gmdate('Y-m-d', (int) $issue['period_until'] - 1);
-        $filename = 'credena-' . $issue['tld'] . "-$start-$end-v" . $issue['version'] . '.' . $format;
+        $filename = 'credena-' . ($issue['tld'] === '' ? 'workspace' : $issue['tld']) . "-$start-$end-v" . $issue['version'] . '.' . $format;
         return $response->withHeader('Content-Type', $format === 'pdf' ? 'application/pdf' : 'text/csv; charset=utf-8')
             ->withHeader('Content-Disposition', "attachment; filename=\"$filename\"")
             ->withHeader('Cache-Control', 'private, no-store')

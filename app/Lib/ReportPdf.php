@@ -65,12 +65,15 @@ final class ReportPdf
         if ($domains) {
             $this->line('Exact domain scope: ' . implode(', ', $domains), 9);
         }
+        $audit = isset($report['findings']);
         if ($issue === null) {
             $this->line('Generated ' . self::date(time()) . ' UTC', 9, false, $this->muted);
         } else {
-            $this->line('Archived version ' . $issue['version'] . ' / ' . $issue['id'], 10, true, $this->teal);
+            if (isset($issue['id'])) {
+                $this->line('Archived version ' . $issue['version'] . ' / ' . $issue['id'], 10, true, $this->teal);
+            }
             $this->line('Issued ' . self::date($issue['issued_at']) . ' UTC by ' . $issue['issuer'], 9, false, $this->muted);
-            if ($issue['correction_reason'] !== null) {
+            if (isset($issue['correction_reason'])) {
                 $this->line('Supersedes ' . $issue['supersedes_id'] . ' / ' . $issue['correction_reason'], 9);
             }
         }
@@ -78,21 +81,21 @@ final class ReportPdf
         $this->y += 4;
         $this->space(28);
         $coverage = $report['coverage'];
-        $this->metrics($issue === null ? [
+        $this->metrics(!$audit ? [
             'Cases' => count($report['cases']),
             'Unique domains' => $report['domainCount'],
             'Actions recorded' => $report['actionCount'],
             'Unique checked' => $coverage['unique_checked'] ?? null,
         ] : [
-            'Unique findings' => $issue['finding_count'],
-            'Sighting records' => $issue['sighting_count'],
-            'Run observations' => $issue['observation_count'],
+            'Unique findings' => count($report['findings']),
+            'Sighting records' => $report['sightingCount'],
+            'Run observations' => $report['observationCount'],
             'Actions recorded' => $report['actionCount'],
         ]);
-        $this->line(($issue === null ? 'Current status / ' : 'Case status as issued / ') . self::counts($report['statuses'], Catalog::STATUSES), 10, true);
-        if ($issue !== null) {
+        $this->line(($audit ? 'Case status as issued / ' : 'Current status / ') . self::counts($report['statuses'], Catalog::STATUSES), 10, true);
+        if ($audit) {
             $this->line('A finding counts once per domain and threat category in the period. Each positive detection in a run counts as one recorded observation.', 9);
-            $this->line('The archived CSV includes each recorded run link and its sighting ID. Legacy records may only show first and latest dates and the latest known run.', 9);
+            $this->line('The accompanying CSV includes each recorded run link and its sighting ID. Legacy records may only show first and latest dates and the latest known run.', 9);
             if ($report['findings']) {
                 $this->line('Unique findings by category / ' . self::counts(array_count_values(array_column($report['findings'], 'category')), Catalog::CATEGORIES), 10);
             }
@@ -112,7 +115,7 @@ final class ReportPdf
         } else {
             $this->coverageSection($coverage);
         }
-        $this->line($issue !== null ? 'Case status and assessments reflect issuance. Actions occurred within the period.'
+        $this->line($audit ? 'Case status and assessments reflect issuance. Actions occurred within the period.'
             : ($until === null
             ? 'Status and assessment are current. Actions and feed sightings include the case history.'
             : 'Status and assessment are current. Actions occurred in the period. Feed sightings overlap the period and show their recorded dates.'),
@@ -125,7 +128,7 @@ final class ReportPdf
             $this->line('No matching cases were found.', 11);
         }
         foreach ($report['cases'] as $case) {
-            $this->caseRecord($case, $issue !== null);
+            $this->caseRecord($case, $audit);
         }
         return $this->document->output();
     }

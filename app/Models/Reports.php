@@ -2,8 +2,36 @@
 
 namespace App\Models;
 
+use PDO;
+
 final class Reports extends Store
 {
+    public static function periodLabel(int $from, int $until): string
+    {
+        return gmdate('Y-m-d', $from) . ' through ' . gmdate('Y-m-d', $until - 1) . ' (UTC)';
+    }
+
+    public function auditPeriod(int $from, int $until, string $tld = '', ?int $assignee = null): array
+    {
+        $driver = $this->pdo->getAttribute(PDO::ATTR_DRIVER_NAME);
+        if ($driver === 'mysql') {
+            $this->pdo->exec('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+        }
+        return $this->transaction(function () use ($driver, $from, $until, $tld, $assignee) {
+            if ($driver === 'pgsql') {
+                $this->pdo->exec('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+            }
+            return $this->collect($from, $until, $tld, [], '', $assignee, audit: true);
+        });
+    }
+
+    public function periodCaseTlds(int $from, int $until): array
+    {
+        [$window, $dates] = self::periodWindow($from, $until, true);
+        return $this->query('SELECT DISTINCT d.tld FROM abuse_cases c JOIN case_domains d ON d.case_id = c.id WHERE ' . $window,
+            [$from, $until, $from, $until, ...$dates])->fetchAll(PDO::FETCH_COLUMN);
+    }
+
     public function collect(?int $from, ?int $until, string $tld, array $domains, string $status, ?int $assignee, bool $audit = false): array
     {
         $filters = [];
@@ -11,13 +39,8 @@ final class Reports extends Store
         if ($from === null) {
             $filters[] = "c.status IN ('open','pending')";
         } else {
-            $sightingWindow = $audit ? self::AUDIT_WINDOW : 'f.first_seen_at < ? AND (f.last_seen_at >= ? OR f.cleared_at >= ?)';
-            $filters[] = "(c.discovered_at >= ? AND c.discovered_at < ?
-                OR EXISTS (SELECT 1 FROM case_events e WHERE e.case_id = c.id AND e.event_type = 'action'
-                    AND (e.domain_id IS NULL OR e.domain_id = d.id) AND e.occurred_at >= ? AND e.occurred_at < ?)
-                OR EXISTS (SELECT 1 FROM domain_detections f WHERE f.case_domain_id = d.id
-                    AND ($sightingWindow)))";
-            $dates = $audit ? array_merge(...array_fill(0, 4, [$from, $until])) : [$until, $from, $from];
+            [$window, $dates, $sightingWindow] = self::periodWindow($from, $until, $audit);
+            $filters[] = $window;
             $params = [$from, $until, $from, $until, ...$dates];
         }
         if ($status !== '') {
@@ -128,7 +151,7 @@ final class Reports extends Store
         $report = compact('cases', 'statuses', 'categories', 'months', 'coverage', 'actionsByType', 'actionOutcomes') + [
             'actionCount' => array_sum($actionsByType), 'domainCount' => count($domainNames),
         ];
-        return $audit ? $report + $this->auditSummary($cases, $from, $until, $tld) : $report;
+        return $audit ? $report + $this->auditSummary($cases, $from, $until, $tld, $coverage !== null) : $report;
     }
 
     private const AUDIT_WINDOW = '(f.first_seen_at >= ? AND f.first_seen_at < ?)
@@ -136,6 +159,17 @@ final class Reports extends Store
         OR (f.cleared_at >= ? AND f.cleared_at < ?)
         OR EXISTS (SELECT 1 FROM monitoring_observations o
             WHERE o.detection_id = f.id AND o.observed_at >= ? AND o.observed_at < ?)';
+
+    private static function periodWindow(int $from, int $until, bool $audit): array
+    {
+        $sightings = $audit ? self::AUDIT_WINDOW : 'f.first_seen_at < ? AND (f.last_seen_at >= ? OR f.cleared_at >= ?)';
+        $cases = "(c.discovered_at >= ? AND c.discovered_at < ?
+            OR EXISTS (SELECT 1 FROM case_events e WHERE e.case_id = c.id AND e.event_type = 'action'
+                AND (e.domain_id IS NULL OR e.domain_id = d.id) AND e.occurred_at >= ? AND e.occurred_at < ?)
+            OR EXISTS (SELECT 1 FROM domain_detections f WHERE f.case_domain_id = d.id AND ($sightings)))";
+        $dates = $audit ? array_merge(...array_fill(0, 4, [$from, $until])) : [$until, $from, $from];
+        return [$cases, $dates, $sightings];
+    }
 
     private function observations(string $placeholders, array $ids, int $from, int $until): array
     {
@@ -151,7 +185,7 @@ final class Reports extends Store
         return $byDetection;
     }
 
-    private function auditSummary(array $cases, int $from, int $until, string $tld): array
+    private function auditSummary(array $cases, int $from, int $until, string $tld, bool $includeRuns): array
     {
         $findings = [];
         $sightingCount = $observationCount = 0;
@@ -170,14 +204,24 @@ final class Reports extends Store
                 }
             }
         }
-        $runs = $this->rows('SELECT r.run_key, r.source_name, r.started_at, r.finished_at, r.status,
+        $runs = $includeRuns ? $this->periodRuns($from, $until, $tld) : [];
+        ksort($findings);
+        return compact('findings', 'sightingCount', 'observationCount', 'runs');
+    }
+
+    private function periodRuns(int $from, int $until, string $tld): array
+    {
+        if ($tld === '') {
+            return $this->rows('SELECT run_key, source_name, started_at, finished_at, status,
+                domains_reviewed AS reviewed, domains_failed AS failed FROM monitoring_runs
+                WHERE finished_at >= ? AND finished_at < ? ORDER BY finished_at, id', [$from, $until]);
+        }
+        return $this->rows('SELECT r.run_key, r.source_name, r.started_at, r.finished_at, r.status,
             COALESCE(c.reviewed, r.domains_reviewed) AS reviewed, COALESCE(c.failed, r.domains_failed) AS failed
             FROM monitoring_runs r LEFT JOIN monitoring_run_coverage c ON c.run_id = r.id AND c.tld = ?
             WHERE r.finished_at >= ? AND r.finished_at < ? AND (c.tld IS NOT NULL
                 OR (r.scope_name = ? AND NOT EXISTS (SELECT 1 FROM monitoring_run_coverage x WHERE x.run_id = r.id)))
             ORDER BY r.finished_at, r.id', [$tld, $from, $until, $tld]);
-        ksort($findings);
-        return compact('findings', 'sightingCount', 'observationCount', 'runs');
     }
 
     private static function inPeriod(int|string $timestamp, int $from, int $until): bool

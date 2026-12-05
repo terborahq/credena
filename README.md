@@ -42,7 +42,7 @@ For a manual deployment, set `APP_URL` to the public HTTPS origin and `APP_DOMAI
 
 ### Email and accounts
 
-Set `MAIL_DRIVER=smtp` and configure the SMTP settings in `.env` to enable verification and password reset emails. Use `tls` for STARTTLS or `ssl` for implicit TLS. A trusted local relay may use an empty encryption setting. Without SMTP, administrators can create verified accounts and set passwords directly. Set `ALLOW_REGISTRATION=false` to keep account creation administrator-only.
+Set `MAIL_DRIVER=smtp` and configure the SMTP settings in `.env` to enable verification, password reset and [monthly report emails](#monthly-reports). Use `tls` for STARTTLS or `ssl` for implicit TLS. A trusted local relay may use an empty encryption setting. Without SMTP, administrators can create verified accounts and set passwords directly. Set `ALLOW_REGISTRATION=false` to keep account creation administrator-only.
 
 Self-registered users verify their address and await approval. Administrators can create accounts, review pending users, assign roles, suspend access, update another user’s email, set a new password and clear a lost sign-in method. Approved analysts and administrators work in the same case queue. The installation serves one team. Only administrators can manage users.
 
@@ -174,6 +174,18 @@ The application user can also issue a period from CLI. Supply the TLD and inclus
 
 ```sh
 php bin/archive-report.php example 2026-11-01 2026-11-30
+```
+
+### Monthly reports
+
+The job runs on the first day of each month at 15:35 in the server's cron timezone and covers the previous complete UTC calendar month. It archives the workspace PDF and CSV and a separate pair for each TLD in the current inventory, registry configuration or that month's monitoring and cases. It issues reports even for periods with zero findings. Find these copies under **Reports → Audit archive**.
+
+Every active, verified and approved account receives its own PDF and CSV, scoped to cases assigned to that user when the report is generated. Administrators also receive the archived workspace report in a separate email. Credena uses each account's current email address and the same SMTP settings as account emails. With SMTP disabled, the job still issues the archive files.
+
+The [VPS installer and upgrader](deploy/README.md#monthly-report-cron) add the schedule. Check `/opt/credena/var/monthly-reports.log` for results. To retry failed deliveries or issue a past month, run the job as the application user, supplying `YYYY-MM` when needed. It reuses archived copies and skips emails already accepted by SMTP for that month and account.
+
+```sh
+sudo -u credena /usr/bin/php8.4 /opt/credena/bin/monthly-reports.php 2026-11
 ```
 
 ## Cases and evidence

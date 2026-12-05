@@ -4,7 +4,7 @@
 {% import 'partials/icons.twig' as i %}
 {% block content %}
 <div class="page-heading">
-  <div><h1>Audit archive</h1><p>Issued reports for each TLD and UTC reporting period.</p></div>
+  <div><h1>Audit archive</h1><p>Issued workspace and per-TLD reports by UTC reporting period.</p></div>
   <a class="btn btn-outline-primary" href="{{ route(issue is defined ? 'reports.archive' : 'reports') }}">{{ issue is defined ? 'All archived reports' : 'Live reports' }}</a>
 </div>
 {% if error %}<div class="alert alert-danger" role="alert">{{ error }}</div>{% endif %}
@@ -13,7 +13,7 @@
   <div class="col-lg-8">
     <section class="card">
       <div class="card-header d-flex justify-content-between gap-2">
-        <h2 class="card-title">.{{ issue.tld }} · {{ issue.period_from|date('Y-m-d', 'UTC') }} through {{ (issue.period_until - 1)|date('Y-m-d', 'UTC') }}</h2>
+        <h2 class="card-title">{{ issue.tld is same as('') ? 'Workspace' : '.' ~ issue.tld }} · {{ issue.period_from|date('Y-m-d', 'UTC') }} through {{ (issue.period_until - 1)|date('Y-m-d', 'UTC') }}</h2>
         <span class="badge bg-primary-lt">Version {{ issue.version }}</span>
       </div>
       <div class="card-body">
@@ -76,10 +76,10 @@
   {% if issues %}
   <div class="table-responsive">
     <table class="table card-table table-vcenter">
-      <thead><tr><th scope="col">TLD</th><th scope="col">UTC period</th><th scope="col">Version</th><th scope="col">Findings</th><th scope="col">Issued (UTC)</th><th scope="col">Downloads</th></tr></thead>
+      <thead><tr><th scope="col">Scope</th><th scope="col">UTC period</th><th scope="col">Version</th><th scope="col">Findings</th><th scope="col">Issued (UTC)</th><th scope="col">Downloads</th></tr></thead>
       <tbody>{% for row in issues %}
         <tr>
-          <th scope="row">.{{ row.tld }}</th>
+          <th scope="row">{{ row.tld is same as('') ? 'Workspace' : '.' ~ row.tld }}</th>
           <td><a href="{{ route('reports.archive.show', {id:row.id}) }}">{{ row.period_from|date('Y-m-d', 'UTC') }} – {{ (row.period_until - 1)|date('Y-m-d', 'UTC') }}</a></td>
           <td>{{ row.version }}</td><td>{{ row.finding_count|number_format }}</td><td>{{ row.issued_at|date('Y-m-d H:i', 'UTC') }}</td>
           <td class="text-nowrap"><a href="{{ route('reports.archive.download', {id:row.id, format:'pdf'}) }}">PDF</a><a class="ms-3" href="{{ route('reports.archive.download', {id:row.id, format:'csv'}) }}">CSV</a></td>

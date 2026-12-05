@@ -31,7 +31,7 @@ from_temporary_checkout() (
 )
 
 as_credena() {
-  runuser -u credena -- env -i PATH="$SYSTEM_PATH" HOME="$stage" "$@"
+  runuser -u credena -- env -i PATH="$SYSTEM_PATH" HOME="$stage" "$@" 7<&- 8<&- 9>&-
 }
 
 cleanup_upgrade() {
@@ -133,10 +133,12 @@ main() (
     source_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
   fi
   if [[ -z $source_dir || $source_dir == "$APP_DIR" || $source_dir == "$APP_DIR/"* ||
-        ! -f $source_dir/composer.lock || ! -d $source_dir/database/migrations ]]; then
+        ! -f $source_dir/composer.lock || ! -f $source_dir/deploy/cron.sh || ! -d $source_dir/database/migrations ]]; then
     from_temporary_checkout
     return
   fi
+  # shellcheck source=deploy/cron.sh
+  source "$source_dir/deploy/cron.sh"
   exec 9>"$INSTALL_LOCK"
   flock -n 9 || fail 'A Credena installation or upgrade is already running.'
 
@@ -184,9 +186,11 @@ main() (
   mv -- "$stage/public/index.php" "$stage/index.php.next"
 
   phase='pausing Credena'
-  as_credena touch -- "$APP_DIR/var/monitor.lock"
+  as_credena touch -- "$APP_DIR/var/monitor.lock" "$APP_DIR/var/monthly-reports.lock"
   exec 8<"$APP_DIR/var/monitor.lock"
   flock -w 60 8 || fail 'Monitoring is still running. Retry after the current run finishes.'
+  exec 7<"$APP_DIR/var/monthly-reports.lock"
+  flock -w 60 7 || fail 'Monthly reports are still running. Retry after the current job finishes.'
   backup=$(mktemp -d "${APP_DIR%/*}/.credena-previous.XXXXXX")
   cat > "$stage/public/index.php" <<'PHP'
 <?php
@@ -214,6 +218,8 @@ PHP
   as_credena rm -rf -- "$APP_DIR/var/twig"
   mv -fT -- "$stage/index.php.next" "$APP_DIR/public/index.php"
   systemctl reload "$fpm_service"
+  phase='installing missing cron schedules'
+  schedule_credena_crons
   mv -fT -- "$backup/index.php" "$backup/public/index.php"
   printf 'Credena upgraded at %s. Previous application files: %s\n' "$APP_DIR" "$backup"
 )
