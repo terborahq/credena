@@ -1,11 +1,11 @@
 <?php
 
+use App\Monitoring\CompleteDomainFeed;
 use App\Monitoring\DnsResolver;
-use App\Monitoring\Feed;
 use App\Monitoring\FeedAccessDenied;
 use App\Monitoring\Sighting;
 
-return new class implements Feed {
+return new class implements CompleteDomainFeed {
     private const THREATS = [
         '127.0.1.4' => 'phishing',
         '127.0.1.5' => 'malware',

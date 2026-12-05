@@ -162,10 +162,7 @@ final class CaseStore extends Store
         $caseKey = 'feed:' . hash('sha256', "$feedKey\0$domain\0" . $sighting->category);
         $observationKey = hash('sha256', $caseKey . "\0" . ($sighting->url ?? ''));
         $caseId = $this->transaction(function () use ($runId, $revision, $feedName, $reference, $domain, $sighting, $seenAt, $caseKey, $observationKey) {
-            // A CSV import or source change cannot interleave with a case from that inventory.
-            $this->query('UPDATE monitoring_settings SET revision = revision WHERE id = 1 AND revision = ?', [$revision]);
-            $activeRevision = $this->query('SELECT revision FROM monitoring_settings WHERE id = 1')->fetchColumn();
-            if ($activeRevision === false || (int) $activeRevision !== $revision) {
+            if (!$this->lockInventoryRevision($revision)) {
                 return false;
             }
 
@@ -209,6 +206,39 @@ final class CaseStore extends Store
         }
         $this->captureEvidence($caseId, [$domain]);
         return true;
+    }
+
+    public function clearAbsentMonitoringSightings(int $revision, string $feedKey, string $runKey, string $domain, int $checkedAt): bool
+    {
+        // Positive observations from this check have already advanced last_seen_at.
+        $absent = $this->rows('SELECT d.id, d.case_domain_id, d.source_name, cd.case_id
+            FROM case_domains cd
+            JOIN domain_detections d ON d.case_domain_id = cd.id
+            JOIN monitoring_evidence e ON e.detection_id = d.id
+            JOIN monitoring_runs r ON r.id = d.run_id
+            WHERE cd.domain = ? AND r.run_key LIKE ? AND d.cleared_at IS NULL AND d.last_seen_at < ?
+            ORDER BY cd.case_id, d.id', [$domain, "worker:$feedKey:%", $checkedAt]);
+        if (!$absent) {
+            return true;
+        }
+
+        return $this->transaction(function () use ($revision, $runKey, $checkedAt, $absent) {
+            if (!$this->lockInventoryRevision($revision)) {
+                return false;
+            }
+            foreach ($absent as $detection) {
+                $caseId = (int) $detection['case_id'];
+                $this->query('UPDATE abuse_cases SET updated_at = updated_at WHERE id = ?', [$caseId]);
+                $updated = $this->query('UPDATE domain_detections SET cleared_at = ?
+                    WHERE id = ? AND cleared_at IS NULL AND last_seen_at < ?', [$checkedAt, $detection['id'], $checkedAt]);
+                if ($updated->rowCount()) {
+                    $this->event($caseId, 'detection_updated', $detection['source_name'] . " · no longer listed at check ($runKey)",
+                        null, (int) $detection['case_domain_id'], $checkedAt);
+                    $this->touch($caseId);
+                }
+            }
+            return true;
+        });
     }
 
     public function updateCase(int $caseId, int $actor, array $data): void
@@ -386,6 +416,14 @@ final class CaseStore extends Store
             ]);
             $this->event($caseId, 'external_reply', 'Received a reply from ' . $name . '.', null);
         });
+    }
+
+    private function lockInventoryRevision(int $revision): bool
+    {
+        // Serialize feed writes against inventory replacement and source changes.
+        $this->query('UPDATE monitoring_settings SET revision = revision WHERE id = 1 AND revision = ?', [$revision]);
+        $active = $this->query('SELECT revision FROM monitoring_settings WHERE id = 1')->fetchColumn();
+        return $active !== false && (int) $active === $revision;
     }
 
     private function insertCase(array $case, array $domains, ?int $actor, string $source, ?string $intakeKey): array

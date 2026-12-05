@@ -14,17 +14,18 @@ final class Monitor
     {
     }
 
-    public function run(string $key, Feed|CachedFeed $feed, int $revision): bool
+    public function run(string $key, Feed|CachedFeed $feed, int $revision, string $scope = 'workspace'): bool
     {
         $name = $feed->name();
-        $runId = $this->inventory->startRun('worker:' . $key . ':' . bin2hex(random_bytes(12)), $name);
+        $runKey = 'worker:' . $key . ':' . bin2hex(random_bytes(12));
+        $runId = $this->inventory->startRun($runKey, $name, $scope);
         $reviewed = $failed = 0;
         $reason = null;
         try {
             if ($feed instanceof CachedFeed) {
                 [$reviewed, $reason] = $this->scanCached($key, $feed, $revision, $runId);
             } else {
-                $this->scanDomains($key, $feed, $revision, $runId, $reviewed, $failed, $reason);
+                $this->scanDomains($key, $feed, $revision, $runId, $runKey, $reviewed, $failed, $reason);
             }
         } catch (FeedRefreshFailed $error) {
             $reason = $error->getMessage();
@@ -56,12 +57,13 @@ final class Monitor
         return [$reviewed, null];
     }
 
-    private function scanDomains(string $key, Feed $feed, int $revision, int $runId, int &$reviewed, int &$failed, ?string &$reason): void
+    private function scanDomains(string $key, Feed $feed, int $revision, int $runId, string $runKey,
+        int &$reviewed, int &$failed, ?string &$reason): void
     {
         $name = $feed->name();
         $reference = $feed->reference();
         $limit = $this->concurrency * 2;
-        Coroutine\run(function () use ($feed, $key, $name, $reference, $revision, $runId, $limit, &$reviewed, &$failed, &$reason) {
+        Coroutine\run(function () use ($feed, $key, $name, $reference, $revision, $runId, $runKey, $limit, &$reviewed, &$failed, &$reason) {
             $jobs = new Channel($limit);
             $results = new Channel($limit);
             for ($index = 0; $index < $this->concurrency; $index++) {
@@ -89,6 +91,11 @@ final class Monitor
                                 $reason = 'The domain source changed during this run.';
                                 break 3;
                             }
+                        }
+                        if ($feed instanceof CompleteDomainFeed
+                            && !$this->cases->clearAbsentMonitoringSightings($revision, $key, $runKey, $domain, $seenAt)) {
+                            $reason = 'The domain source changed during this run.';
+                            break 2;
                         }
                         $reviewed++;
                         $batchReviewed++;

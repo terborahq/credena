@@ -37,7 +37,8 @@ try {
         exit(0);
     }
     $revision = (int) $settings['revision'];
-    if (!$inventory->inventoryBatch($revision, '', 1)) {
+    $scope = $inventory->inventoryScope($revision);
+    if ($scope === null) {
         fwrite(STDOUT, "No active domains are available to check.\n");
         exit(0);
     }
@@ -56,7 +57,7 @@ try {
     $monitor = new Monitor($inventory, new CaseStore($pdo, new DomainEvidence()), $concurrency);
     $success = true;
     foreach ($ready as $key => $feed) {
-        $success = $monitor->run($key, $feed, $revision) && $success;
+        $success = $monitor->run($key, $feed, $revision, $scope) && $success;
     }
     exit($success ? 0 : 1);
 } catch (Throwable $error) {
