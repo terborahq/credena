@@ -41,6 +41,25 @@ Open `https://<hostname>/login` once Caddy has issued the certificate. Set the S
 
 This installer is for a fresh Credena deployment. To retry an interrupted install where Caddy is already running and `/opt/credena` has yet to be created, choose **Reuse existing Caddy**. If service configuration fails after publishing `/opt/credena`, the installer reports the failed step, prints the admin credentials, and retains the application and its data for recovery. Check the installer output and the Caddy and PHP-FPM journals before resuming configuration.
 
+## Upgrade an installer-managed deployment
+
+Back up `/opt/credena/.env` and the database named there before upgrading. For a live SQLite database, use SQLite's online backup command or take it offline before copying the database files.
+
+Update the trusted source checkout you used for the install, or clone a fresh copy outside `/opt/credena`. Run this from that checkout on the VPS.
+
+```sh
+git pull --ff-only
+sudo bash deploy/upgrade.sh
+```
+
+The script stages Composer dependencies before putting the panel into maintenance mode. It waits for the monitoring worker, updates the application files, and runs any pending migrations for the database in `.env`. For MariaDB/MySQL created by the installer, it uses local root socket administration so the runtime account keeps its limited permissions.
+
+The script reuses the PHP-FPM pool, Caddy site, and monitoring schedule. It preserves `.env` and runtime data in `var/`, including the default SQLite database, sessions, and monitoring data. The generated Twig cache is cleared. Expect a brief panel outage while the script reloads the installed PHP-FPM service and applies the migrations.
+
+The script prints the path to the previous application files on success. If deployment fails after entering maintenance, it attempts to restore those files. Applied database migrations remain in place. Review the failure and rerun the upgrade to finish any pending migrations.
+
+Add schema changes as new numbered SQL files in `database/migrations/`. Fresh installs and upgrades run them in filename order and record each successful file in `schema_migrations`. Use additive changes compatible with the previous release. MariaDB/MySQL can commit DDL before a whole migration completes, so write those migrations to resume safely after a failed statement.
+
 ## Monitoring cron
 
 Both modes enable `cron.service` and create `/etc/cron.d/credena-monitor`. The job runs hourly at minute 17 as the `credena` user and writes to `/opt/credena/var/monitor.log`. Import the monitored inventory in **Settings** and configure the feeds in `/opt/credena/.env` to begin checks. The [monitoring setup instructions](../README.md#schedule-the-monitoring-cron) cover existing installations and schedule changes.

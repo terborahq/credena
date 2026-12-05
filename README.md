@@ -48,21 +48,25 @@ On the first administrator sign-in, open Settings to choose a workspace source a
 
 Registry CZDS and registrar JSON API are planned sources. Settings records the source choice and registry TLDs. Selecting a planned source preserves any previous CSV import so that it can be reactivated in Settings.
 
-### Upgrade an existing installation
+## Upgrade an existing installation
 
-After updating the application files, apply the additive database upgrade. For SQLite or PostgreSQL, run the following as the application user from the updated checkout, using its existing `.env`.
+If you installed Credena with `deploy/install.sh`, update your checkout and run the upgrader from there. Back up your database and `/opt/credena/.env` before upgrading.
 
 ```sh
+git pull --ff-only
+sudo bash deploy/upgrade.sh
+```
+
+The upgrader builds the locked Composer dependencies, applies pending database migrations, and retains the previous application files. It uses the installed PHP version and database configuration. See the [deployment guide](deploy/README.md#upgrade-an-installer-managed-deployment) for the maintenance window and recovery behavior.
+
+For a manual deployment, take Credena offline and pause its monitoring job, update the application files, then run the following from the installation directory with its existing `.env`. Use the application account for SQLite and a schema owner or account with DDL privileges for PostgreSQL or MariaDB/MySQL.
+
+```sh
+composer install --no-dev --optimize-autoloader
 php bin/install-db.php --upgrade
 ```
 
-For installations where the MariaDB/MySQL application account has read and write privileges only, apply the same SQL with the database administrator account. For a MariaDB installation created by the installer, run the following from the updated checkout.
-
-```sh
-sudo mariadb credena < database/monitoring.sql
-```
-
-For CSV uploads up to 32 MiB on existing installations, set `upload_max_filesize` to `32M` and `post_max_size` to `34M` in the Credena PHP-FPM pool and reload PHP-FPM. Fresh installations set these values automatically.
+Clear the generated `var/twig` cache and reload PHP-FPM before resuming service. For CSV uploads up to 32 MiB, set `upload_max_filesize` to `32M` and `post_max_size` to `34M` in the PHP-FPM pool. The VPS installer sets these values automatically.
 
 ## Monitoring worker
 
