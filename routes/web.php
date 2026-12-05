@@ -51,7 +51,6 @@ $app->group('', function ($routes) {
     $routes->post('/webauthn/register/verify', ProfileController::class . ':verifyRegistration');
     $routes->post('/change-password', PasswordController::class . ':changePassword')->setName('change.password');
     $routes->post('/logout', AuthController::class . ':logout')->setName('logout');
-    $routes->post('/theme', HomeController::class . ':theme')->setName('theme');
 })->add(new PanelAccess($container));
 
 $app->group('', function ($routes) {
