@@ -6,6 +6,12 @@ Credena is a self-hosted Tabler panel for DNS abuse case management at registrie
 
 Use the [interactive Caddy installer](deploy/README.md) on a new VPS or an existing Namingo Registrar server. The new VPS mode installs the latest stable Caddy package from Caddy’s official repository.
 
+```sh
+sudo bash -o pipefail -c 'curl -fsSL https://raw.githubusercontent.com/terborahq/credena/main/deploy/install.sh | bash'
+```
+
+### Manual setup
+
 **Requirements:** PHP 8.4 or newer in the PHP 8 series, Composer 2, PHP extensions `intl`, `mbstring`, `openssl`, `xmlwriter`, `zlib`, and the PDO extension for your database. Credena ships with schemas for SQLite, MySQL/MariaDB and PostgreSQL. For MySQL/MariaDB or PostgreSQL, create an empty database and grant the application database user permission to install its schema.
 
 ```sh
@@ -50,11 +56,10 @@ Registry CZDS and registrar JSON API are planned sources. Settings records the s
 
 ## Upgrade an existing installation
 
-If you installed Credena with `deploy/install.sh`, update your checkout and run the upgrader from there. Back up your database and `/opt/credena/.env` before upgrading.
+If you used the VPS installer, back up your database and `/opt/credena/.env`, then run the upgrader on the VPS.
 
 ```sh
-git pull --ff-only
-sudo bash deploy/upgrade.sh
+sudo bash -o pipefail -c 'curl -fsSL https://raw.githubusercontent.com/terborahq/credena/main/deploy/upgrade.sh | bash'
 ```
 
 The upgrader builds the locked Composer dependencies, applies pending database migrations, and retains the previous application files. It uses the installed PHP version and database configuration. See the [deployment guide](deploy/README.md#upgrade-an-installer-managed-deployment) for the maintenance window and recovery behavior.

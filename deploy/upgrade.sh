@@ -12,6 +12,23 @@ SYSTEM_PATH=/usr/sbin:/usr/bin:/sbin:/bin
 
 fail() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 
+from_temporary_checkout() (
+  local work
+  work=$(mktemp -d)
+  trap 'rm -rf -- "$work"' EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  printf 'Fetching Credena from GitHub...\n'
+  if command -v git >/dev/null; then
+    git clone --quiet --depth 1 --branch main https://github.com/terborahq/credena.git "$work/credena"
+  else
+    mkdir -- "$work/credena"
+    curl -fsSL https://github.com/terborahq/credena/archive/refs/heads/main.tar.gz -o "$work/credena.tar.gz"
+    tar -xzf "$work/credena.tar.gz" --strip-components=1 -C "$work/credena"
+  fi
+  bash "$work/credena/deploy/upgrade.sh"
+)
+
 as_credena() {
   runuser -u credena -- env -i PATH="$SYSTEM_PATH" HOME="$stage" "$@"
 }
@@ -76,7 +93,7 @@ migrate_database() {
 
 main() (
   if [[ ${1:-} == --help || ${1:-} == -h ]]; then
-    printf 'Usage: sudo bash deploy/upgrade.sh\nRun from the updated Credena checkout to upgrade /opt/credena.\n'
+    printf 'Usage: sudo bash upgrade.sh\nUpgrades /opt/credena. Fetches the latest source when run outside a checkout.\n'
     return
   fi
   [[ $# == 0 ]] || fail 'Unknown arguments. Use --help.'
@@ -86,9 +103,15 @@ main() (
   local -a files=(app bin bootstrap composer.json composer.lock database public resources routes)
   local -a payload=("${files[@]}" vendor)
   local -a pools=()
-  source_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
-  [[ $source_dir != "$APP_DIR" && $source_dir != "$APP_DIR/"* && -d $source_dir/database/migrations ]] ||
-    fail 'Run from a complete, updated checkout outside the installed application.'
+  source_dir=''
+  if [[ -n ${BASH_SOURCE[0]:-} ]]; then
+    source_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
+  fi
+  if [[ -z $source_dir || $source_dir == "$APP_DIR" || $source_dir == "$APP_DIR/"* ||
+        ! -f $source_dir/composer.lock || ! -d $source_dir/database/migrations ]]; then
+    from_temporary_checkout
+    return
+  fi
   exec 9>"$INSTALL_LOCK"
   flock -n 9 || fail 'A Credena installation or upgrade is already running.'
 
@@ -167,4 +190,4 @@ PHP
   printf 'Credena upgraded at %s. Previous application files: %s\n' "$APP_DIR" "$backup"
 )
 
-if [[ ${BASH_SOURCE[0]} == "$0" ]]; then main "$@"; fi
+if [[ ${BASH_SOURCE[0]:-} == "$0" || -z ${BASH_SOURCE[0]:-} ]]; then main "$@"; fi

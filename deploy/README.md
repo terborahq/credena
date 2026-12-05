@@ -1,12 +1,12 @@
 # Install Credena on a VPS
 
-Clone Credena and run the installer from the checkout with an interactive terminal.
+Run the installer from an interactive terminal on the VPS.
 
 ```sh
-git clone https://github.com/terborahq/credena.git
-cd credena
-sudo bash deploy/install.sh
+sudo bash -o pipefail -c 'curl -fsSL https://raw.githubusercontent.com/terborahq/credena/main/deploy/install.sh | bash'
 ```
+
+The installer fetches Credena into a temporary directory and removes it when finished. It clones with Git when available and downloads the source archive otherwise. You can also run `sudo bash install.sh` if you already have the script.
 
 Use a dedicated DNS name such as `abuse.example.com`. Point its A and any AAAA records at the VPS and allow inbound TCP 80 and 443 for Caddy's public HTTPS. The installer leaves firewall settings to the VPS operator.
 
@@ -45,12 +45,13 @@ This installer is for a fresh Credena deployment. To retry an interrupted instal
 
 Back up `/opt/credena/.env` and the database named there before upgrading. For a live SQLite database, use SQLite's online backup command or take it offline before copying the database files.
 
-Update the trusted source checkout you used for the install, or clone a fresh copy outside `/opt/credena`. Run this from that checkout on the VPS.
+Run the upgrader on the VPS.
 
 ```sh
-git pull --ff-only
-sudo bash deploy/upgrade.sh
+sudo bash -o pipefail -c 'curl -fsSL https://raw.githubusercontent.com/terborahq/credena/main/deploy/upgrade.sh | bash'
 ```
+
+The upgrader fetches the latest Credena source into a temporary directory and removes it when finished. You can also run `sudo bash upgrade.sh` if you already have the script.
 
 The script stages Composer dependencies before putting the panel into maintenance mode. It waits for the monitoring worker, updates the application files, and runs any pending migrations for the database in `.env`. For MariaDB/MySQL created by the installer, it uses local root socket administration so the runtime account keeps its limited permissions.
 
