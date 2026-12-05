@@ -1,0 +1,6 @@
+<dl class="pair-list">
+  <dt>Operator</dt><dd>{{ operator }}</dd>
+  <dt>Reference</dt><dd class="font-monospace">{{ reference }}</dd>
+  <dt>Submitted</dt><dd>{{ submitted|date('Y-m-d H:i:s', 'UTC') }} UTC</dd>
+  <dt>Reported domains</dt><dd><ul class="list-unstyled my-0">{% for domain in domains %}<li class="text-break">{{ domain }}</li>{% endfor %}</ul></dd>
+</dl>

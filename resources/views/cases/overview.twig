@@ -23,12 +23,27 @@
         </form>
       </details>
     </section>
+    {% if publicReport %}
+    <section class="card mb-3">
+      <div class="card-header section-heading"><h2 class="card-title">Public abuse submission</h2></div>
+      <div class="card-body">
+        <dl class="pair-list">
+          <dt>Reporter email</dt><dd class="text-break">{{ publicReport.reporter_email }}</dd>
+          <dt>Operator</dt><dd>{{ publicReport.operator_name }}</dd>
+          <dt>Submitted</dt><dd>{{ publicReport.submitted_at|date('Y-m-d H:i:s', 'UTC') }} UTC</dd>
+          <dt>Reported domains</dt><dd class="text-break">{{ publicReport.reported_domains|join(', ') }}</dd>
+          <dt>Reported category</dt><dd>{{ catalog.categories[publicReport.reported_category] }}</dd>
+        </dl>
+        <h3 class="h4 mt-3">Evidence from reporter</h3><div class="text-flow text-break">{{ publicReport.evidence }}</div>
+      </div>
+    </section>
+    {% endif %}
     <section class="card">
       <div class="card-header section-heading"><h2 class="card-title">Report history</h2></div>
       <div class="card-body"><dl class="pair-list">
         <dt>Discovered</dt><dd>{{ case.discovered_at|date('M j, Y H:i','UTC') }} UTC</dd>
         <dt>Opened</dt><dd>{{ case.created_at|date('M j, Y H:i','UTC') }} UTC</dd>
-        <dt>Reported by</dt><dd>{{ case.reporter|default(catalog.sources[case.source]) }}</dd>
+        <dt>Reported by</dt><dd>{{ case.reporter|default(catalog.sources[case.intake_source]) }}</dd>
         <dt>Last activity</dt><dd>{{ case.updated_at|date('M j, Y H:i','UTC') }} UTC</dd>
         {% if case.closed_at %}<dt>Closed</dt><dd>{{ case.closed_at|date('M j, Y H:i','UTC') }} UTC</dd>{% endif %}
       </dl></div>

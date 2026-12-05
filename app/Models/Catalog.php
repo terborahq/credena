@@ -15,7 +15,7 @@ final class Catalog
     public const PRIORITIES = ['low' => 'Low', 'normal' => 'Normal', 'high' => 'High', 'critical' => 'Critical'];
     public const STATUSES = ['open' => 'Open', 'pending' => 'Pending', 'closed' => 'Closed'];
     public const DISPOSITIONS = ['suspected' => 'Suspected', 'confirmed' => 'Confirmed', 'mitigated' => 'Mitigated', 'false_positive' => 'False positive'];
-    public const SOURCES = ['manual' => 'Manual report', 'monitoring' => 'Monitoring'];
+    public const SOURCES = ['manual' => 'Manual report', 'monitoring' => 'Monitoring', 'public' => 'Public abuse report'];
     public const REGISTRATION_SOURCES = ['rdap' => 'RDAP', 'whois' => 'WHOIS', 'other' => 'Other'];
     public const ACTIONS = [
         'investigate' => 'Reviewed evidence',

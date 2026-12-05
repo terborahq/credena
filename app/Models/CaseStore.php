@@ -10,6 +10,9 @@ use PDOException;
 
 final class CaseStore extends Store
 {
+    private const PUBLIC_INTAKE_PREFIX = 'public:';
+    public const SOURCE_SQL = "CASE WHEN EXISTS (SELECT 1 FROM public_abuse_reports p WHERE p.case_id = c.id) THEN 'public' ELSE c.source END";
+
     private const SELECT_CASE = 'SELECT c.*, owner.username AS assignee,
         (SELECT MIN(d.domain) FROM case_domains d WHERE d.case_id = c.id) AS first_domain,
         (SELECT COUNT(*) FROM case_domains d WHERE d.case_id = c.id) AS domain_count
@@ -26,7 +29,7 @@ final class CaseStore extends Store
         $parameters = [];
         foreach (['status', 'category', 'priority', 'source'] as $filter) {
             if (!empty($filters[$filter])) {
-                $clauses[] = "c.$filter = ?";
+                $clauses[] = $filter === 'source' ? self::SOURCE_SQL . ' = ?' : "c.$filter = ?";
                 $parameters[] = $filters[$filter];
             }
         }
@@ -78,7 +81,7 @@ final class CaseStore extends Store
 
     public function find(string $reference): ?array
     {
-        return $this->row('SELECT c.*, u.username AS assignee, opener.username AS reporter FROM abuse_cases c
+        return $this->row('SELECT c.*, ' . self::SOURCE_SQL . ' AS intake_source, u.username AS assignee, opener.username AS reporter FROM abuse_cases c
             LEFT JOIN users u ON c.assigned_to = u.id LEFT JOIN users opener ON c.opened_by = opener.id
             WHERE c.reference = ?', [$reference]);
     }
@@ -136,7 +139,7 @@ final class CaseStore extends Store
         if (!$domains) {
             throw new InvalidArgumentException('Add at least one valid domain.');
         }
-        if (!isset(Catalog::SOURCES[$source]) || ($source === 'monitoring' && !$intakeKey)) {
+        if (!in_array($source, ['manual', 'monitoring'], true) || ($source === 'monitoring' && !$intakeKey)) {
             throw new InvalidArgumentException('A monitoring case requires a stable intake key.');
         }
         try {
@@ -154,6 +157,43 @@ final class CaseStore extends Store
             $this->captureEvidence($created['id'], $domains);
         }
         return $created['reference'];
+    }
+
+    public function createPublicReport(string $operator, string $email, array $domains, string $category, string $evidence, string $proof): array
+    {
+        $intakeKey = self::PUBLIC_INTAKE_PREFIX . hash('sha256', $proof);
+        $submission = [
+            'operator_name' => $operator, 'reporter_email' => $email, 'submitted_at' => time(),
+            'reported_domains' => json_encode($domains, JSON_THROW_ON_ERROR), 'reported_category' => $category, 'evidence' => $evidence,
+        ];
+        try {
+            return $this->transaction(function () use ($category, $domains, $submission, $intakeKey) {
+                $case = $this->insertCase(['category' => $category, 'priority' => 'normal', 'discovered_at' => $submission['submitted_at']],
+                    $domains, null, 'public', $intakeKey);
+                $this->query('INSERT INTO public_abuse_reports
+                    (case_id, operator_name, reporter_email, submitted_at, reported_domains, reported_category, evidence) VALUES (?, ?, ?, ?, ?, ?, ?)',
+                    [$case['id'], ...array_values($submission)]);
+                return $submission + ['reference' => $case['reference'], 'created' => true];
+            });
+        } catch (PDOException $error) {
+            if (str_starts_with($error->getCode(), '23')) {
+                $existing = $this->row('SELECT c.reference, p.* FROM abuse_cases c JOIN public_abuse_reports p ON p.case_id = c.id
+                    WHERE c.intake_key = ?', [$intakeKey]);
+                if ($existing) {
+                    return $existing + ['created' => false];
+                }
+            }
+            throw $error;
+        }
+    }
+
+    public function publicReport(int $caseId): ?array
+    {
+        $report = $this->row('SELECT * FROM public_abuse_reports WHERE case_id = ?', [$caseId]);
+        if ($report !== null) {
+            $report['reported_domains'] = json_decode($report['reported_domains'], true, flags: JSON_THROW_ON_ERROR);
+        }
+        return $report;
     }
 
     public function recordMonitoring(int $runId, int $revision, string $feedKey, string $feedName, string $reference,
@@ -445,7 +485,7 @@ final class CaseStore extends Store
         $id = $this->insert('abuse_cases', [
             'reference' => $reference, 'category' => $case['category'], 'priority' => $case['priority'],
             'note' => $case['note'] ?? '', 'assigned_to' => $case['assigned_to'] ?? null,
-            'discovered_at' => $case['discovered_at'] ?? $now, 'status' => 'open', 'source' => $source,
+            'discovered_at' => $case['discovered_at'] ?? $now, 'status' => 'open', 'source' => $source === 'public' ? 'manual' : $source,
             'intake_key' => $intakeKey, 'opened_by' => $actor, 'created_at' => $now, 'updated_at' => $now,
         ]);
         foreach ($domains as $domain) {
