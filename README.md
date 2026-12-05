@@ -140,6 +140,8 @@ Modules that supply complete HTTP or HTTPS URLs can store each URL exactly as re
 
 To add a feed, place a trusted PHP file in `bin/feeds/` whose filename is a stable lowercase ID, such as `example-mw.php`. Return an implementation of `App\Monitoring\Feed` for per-domain queries or an implementation of `App\Monitoring\CachedFeed` for downloaded data. The provided `UrlFeed` class handles text and CSV URL lists. Keep configuration in the environment and defer I/O until `check()` or `snapshot()`. For per-domain feeds the runner clones one instance per coroutine, passes in one inventory domain at a time, and persists the returned `Sighting` objects. Return an empty list for a successful lookup with no match. Throw for a failed lookup or use `FeedAccessDenied` for a rejected subscription or blocked feed. Both the worker and the panel discover the same modules. Keep the code directory writable only by deployment administrators.
 
+A per-domain module may implement `App\Monitoring\CompleteDomainFeed` if a successful check reports every current sighting in the categories it tracks. The worker can then record that a previously observed listing is absent. Throw on lookup and access failures so they remain separate from successful checks.
+
 ## PDF reports
 
 The Reports tab exports PDFs for an inclusive UTC period or the current open and pending queue. Filter by exact domains, TLD, and assignment. Approved users can report on the shared case queue, and administrators can select any assignee. Period reports include discoveries, actions, and feed sightings within the selected period, alongside current case status and domain assessment. Scope-wide monitoring coverage is displayed when monitoring runs have recorded it. See the [ICANN Specification 11(3)(b) reporting advisory](https://www.icann.org/en/contracted-parties/advisories/documents/advisory-new-gtld-registry-agreement-specification-11-3b-08-06-2017-en).
@@ -163,16 +165,14 @@ The Statistics panel groups discoveries by day, category, source and current cas
 
 The category list and reporting fields are informed by [ICANN’s Specification 11(3)(b) advisory](https://www.icann.org/en/contracted-parties/advisories/documents/advisory-new-gtld-registry-agreement-specification-11-3b-08-06-2017-en/). The **Spam as a delivery vector** category follows [ICANN’s description of the DNS Abuse amendments](https://www.icann.org/en/announcements/details/new-report-icanns-enforcement-of-dns-abuse-mitigation-requirements-08-11-2024-en). The worker is one part of a Specification 11 monitoring program. Operators determine their analysis schedule and retain their reports and supporting evidence.
 
-## Stage 2 integration
+## Monitoring records and evidence
 
-Monitoring jobs can load `bootstrap/database.php` from PHP CLI and use the same `App\Models\CaseStore` that serves the panel.
+The CLI worker loads `bootstrap/database.php` and uses the same `App\Models\CaseStore` as the panel. Feed modules return sightings and the worker handles storage.
 
-- Store one `monitoring_runs` record per source, scope and execution, with a stable `run_key`, UTC start and finish timestamps, run status, and reviewed and failed domain counts. Use the ASCII TLD without its leading dot for a single-TLD scope so it matches the Statistics filter. Store Unix timestamps in seconds. Keep these records with the evidence and export reports for your retention process.
-- Call `CaseStore::create($case, $domains, null, 'monitoring', $intakeKey)` with a reproducible intake key. It returns the existing case reference for duplicate intake. The case payload accepts `category`, `priority` and optional `note`, `discovered_at` and `assigned_to`. Category and priority values are in `Catalog`.
-- Look up the reference and its domains, then append evidence and detections through the store. Pass `run_id` with detection data for scan provenance. Update a known detection’s last-seen and delisting timestamps as the source changes. Avoid re-adding existing snapshots and detections on retries.
-- Represent DNS records, IP details, domain statuses and registration events as JSON arrays in snapshots. Store observed registration events as supplied by the source. Preserve the capture time and the original source’s reference for follow-up.
-
-The panel writes timeline records for domain evidence and case actions. It does no live querying or domain mitigation.
+- Each feed run has a unique `run_key`, start and finish times in Unix seconds, status, and counts of reviewed and failed domain checks. Runs against a single-TLD inventory use its ASCII TLD for the Statistics filter. Multi-TLD inventories use the workspace scope and contribute to unfiltered coverage.
+- The worker uses `CaseStore::recordMonitoring()` to group cases by feed, domain and category. The reported URL distinguishes individual sightings within a case when the feed supplies one. Repeated matches advance last seen and link to the latest positive monitoring run. Credena retains the source reference and attempts an initial evidence capture for any case domain without a snapshot.
+- SURBL MW and Spamhaus DBL record the time a newer successful check first finds a previous listing absent. The event identifies the clearing run on the timeline. A later match renews the sighting. Failed checks leave sightings untouched, downloaded feeds leave delisting to an analyst, and case status still follows the case workflow.
+- Snapshots store available DNS records, IP details, domain statuses and registration events as JSON arrays. Each snapshot has its own capture time. RDAP registration events retain their supplied action and date. Keep run records and evidence alongside the PDF and CSV reports you export for retention.
 
 ## License
 

@@ -73,10 +73,23 @@ final class Monitoring extends Store
             JOIN monitoring_settings s ON s.id = 1 AND s.source = d.source WHERE s.revision = ?', [$revision])->fetchColumn();
     }
 
-    public function startRun(string $key, string $feed): int
+    public function inventoryScope(int $revision): ?string
+    {
+        $first = $this->inventoryBatch($revision, '', 1)[0] ?? null;
+        if ($first === null) {
+            return null;
+        }
+        $tld = substr($first, strrpos($first, '.') + 1);
+        $anotherTld = $this->query('SELECT 1 FROM monitored_domains d
+            JOIN monitoring_settings s ON s.id = 1 AND s.source = d.source
+            WHERE s.revision = ? AND d.domain NOT LIKE ? LIMIT 1', [$revision, '%.' . $tld])->fetchColumn();
+        return $anotherTld === false ? $tld : 'workspace';
+    }
+
+    public function startRun(string $key, string $feed, string $scope = 'workspace'): int
     {
         return $this->insert('monitoring_runs', [
-            'run_key' => $key, 'source_name' => $feed, 'scope_name' => 'workspace', 'status' => 'running', 'started_at' => time(),
+            'run_key' => $key, 'source_name' => $feed, 'scope_name' => $scope, 'status' => 'running', 'started_at' => time(),
         ]);
     }
 
