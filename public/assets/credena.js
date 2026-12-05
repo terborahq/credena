@@ -1,5 +1,33 @@
 'use strict';
 
+const authorityReview = document.getElementById('authority-review');
+const authorityReceived = document.getElementById('authority-received');
+if (authorityReview && authorityReceived) {
+    const showReceiptTime = () => {
+        authorityReceived.hidden = !authorityReview.checked;
+    };
+    authorityReview.addEventListener('change', showReceiptTime);
+    showReceiptTime();
+}
+
+const reviewClock = document.querySelector('[data-review-deadline]');
+if (reviewClock) {
+    const started = Date.now();
+    const updateReviewClock = () => {
+        const now = Number(reviewClock.dataset.serverNow) + Math.floor((Date.now() - started) / 1000);
+        const remaining = Number(reviewClock.dataset.reviewDeadline) - now;
+        const overdue = remaining <= 0;
+        const seconds = Math.abs(remaining);
+        const time = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
+            .map((part) => String(part).padStart(2, '0')).join(':');
+        reviewClock.classList.toggle('bg-red-lt', overdue);
+        reviewClock.classList.toggle('bg-blue-lt', !overdue);
+        reviewClock.textContent = (overdue ? 'Overdue by ' : 'Due in ') + time;
+    };
+    updateReviewClock();
+    window.setInterval(updateReviewClock, 1000);
+}
+
 const actionForm = document.getElementById('record-action');
 if (actionForm) {
     const action = actionForm.elements.action_type;

@@ -68,6 +68,10 @@ final class CasesController extends Controller
             if ($case['intake_source'] === 'public') {
                 $data['publicReport'] = $this->store()->publicReport($id);
             }
+            $data['authorityReview'] = $this->store()->authorityReview($id);
+            $data['authorityReceivedAt'] = $data['authorityReview']['received_at'] ?? $data['publicReport']['submitted_at'] ?? $case['discovered_at'];
+            $data['submittedAt'] = $case['intake_source'] === 'monitoring' && $data['authorityReview'] === null
+                ? null : $data['authorityReceivedAt'];
         } elseif ($tab === 'timeline') {
             $data['page'] = self::page($query['page'] ?? null);
             $events = $this->store()->timeline($id, $data['page']);
@@ -109,11 +113,16 @@ final class CasesController extends Controller
         try {
             switch ($args['operation']) {
                 case 'settings':
-                    $store->updateCase($id, $actor, $this->caseFields($data) + [
+                    $settings = $this->caseFields($data) + [
                         'status' => Input::choice($data['status'] ?? null, Catalog::STATUSES, 'status'),
                         'version' => Input::id($data['version'] ?? null, 'case version'),
                         'shared_summary' => Input::text($data['shared_summary'] ?? null, 'Shared summary', 5000, false),
-                    ]);
+                    ];
+                    if (array_key_exists('authority_review', $data)) {
+                        $track = Input::choice($data['authority_review'], [0 => 'Standard', 1 => 'Authority'], 'authority review setting') === '1';
+                        $settings['authority_received_at'] = $track ? $this->authorityReceivedAt($case, $data) : null;
+                    }
+                    $store->updateCase($id, $actor, $settings);
                     $message = 'Case settings saved.';
                     break;
                 case 'domains':
@@ -167,6 +176,18 @@ final class CasesController extends Controller
             'assigned_to' => Input::id($data['assigned_to'] ?? null, 'assignee', true),
             'note' => Input::text($data['note'] ?? null, 'Internal note', 5000, false) ?? '',
         ];
+    }
+
+    private function authorityReceivedAt(array $case, array $data): int
+    {
+        if ($case['intake_source'] === 'public') {
+            return (int) $this->store()->publicReport((int) $case['id'])['submitted_at'];
+        }
+        $received = Input::dateTime($data['authority_received_at'] ?? null, 'Report received time', (int) $case['discovered_at']);
+        if ($received > time()) {
+            throw new InvalidArgumentException('Report received time cannot be in the future.');
+        }
+        return $received;
     }
 
     private function back(Response $response, string $reference, string $tab, ?int $thread = null): Response
