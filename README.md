@@ -96,11 +96,23 @@ To enable the Spamhaus DBL module, obtain a DQS subscription with DBL access tha
 
 Credena opens cases for the DBL phishing, malware and botnet codes, including those for abused legitimate domains. Generic spam, low-reputation and redirector listings count as completed lookups. The feed records the matched domain and return codes. [See the Spamhaus DBL return codes](https://www.spamhaus.org/blocklists/domain-blocklist/).
 
+### Downloaded URL feeds
+
+Enable the PHP cURL extension in the CLI used by the monitor. The worker downloads the feeds over HTTPS, caches validated URL lists under `var/feeds/`, and checks the exact URL hostname or its closest monitored parent. Cases retain the reported URL and the snapshot's download time. A failed refresh keeps the previous snapshot on disk and records a failed run. It retries at the next refresh interval.
+
+| Feed | Server configuration | Refresh interval |
+| --- | --- | --- |
+| OpenPhish Community | Set `OPENPHISH_COMMUNITY_ENABLED=true` for permitted use. Obtain written consent from OpenPhish for organizational business use. [OpenPhish terms](https://openphish.com/terms.html) | 12 hours |
+| URLhaus Active Malware | Set `URLHAUS_AUTH_KEY` to an authorized key. Credena uses the active `online.csv` export for current malware cases. Check which API plan covers your deployment. [URLhaus API](https://urlhaus.abuse.ch/api/) | 15 minutes |
+| PhishTank Online Verified | Set `PHISHTANK_APP_KEY` to your application key. Optionally set `PHISHTANK_USERNAME` for the descriptive User-Agent. [PhishTank developer information](https://phishtank.org/developer_info.php) | 1 hour |
+
+The intervals apply whenever the monitor runs. Schedule it at least every 15 minutes to use the default URLhaus interval. Keep download credentials in `.env` and restrict access to the cache directory.
+
 ### Additional feed modules
 
 Modules that supply complete HTTP or HTTPS URLs can store each URL exactly as received. Credena displays observed URLs as plain text.
 
-To add a feed, place a trusted PHP file in `bin/feeds/` whose filename is a stable lowercase ID, such as `example-mw.php`. Return an implementation of `App\Monitoring\Feed`. Keep configuration in the environment and defer I/O until `check()`. The runner clones one instance per coroutine, passes in one inventory domain at a time, and persists the returned `Sighting` objects. Return an empty list for a successful lookup with no match. Throw for a failed lookup or use `FeedAccessDenied` for a rejected subscription or blocked feed. Both the worker and the panel discover the same modules. Keep the code directory writable only by deployment administrators.
+To add a feed, place a trusted PHP file in `bin/feeds/` whose filename is a stable lowercase ID, such as `example-mw.php`. Return an implementation of `App\Monitoring\Feed` for per-domain queries or an `App\Monitoring\UrlFeed` for a downloaded URL list. Keep configuration in the environment and defer I/O until `check()`. The runner clones one instance per coroutine, passes in one inventory domain at a time, and persists the returned `Sighting` objects. Return an empty list for a successful lookup with no match. Throw for a failed lookup or use `FeedAccessDenied` for a rejected subscription or blocked feed. Both the worker and the panel discover the same modules. Keep the code directory writable only by deployment administrators.
 
 ## PDF reports
 

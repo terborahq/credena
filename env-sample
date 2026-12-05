@@ -37,3 +37,9 @@ SURBL_MW_PORT=53
 SPAMHAUS_DQS_KEY=
 SPAMHAUS_DBL_RESOLVER=
 SPAMHAUS_DBL_PORT=53
+
+# Optional downloaded feeds. Enable OpenPhish Community only for uses permitted by its terms.
+OPENPHISH_COMMUNITY_ENABLED=false
+URLHAUS_AUTH_KEY=
+PHISHTANK_APP_KEY=
+PHISHTANK_USERNAME=

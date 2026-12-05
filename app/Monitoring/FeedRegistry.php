@@ -7,18 +7,19 @@ use UnexpectedValueException;
 
 final class FeedRegistry
 {
-    /** @return array<string, Feed> */
+    /** @return array<string, Feed|UrlFeed> */
     public static function discover(): array
     {
         $feeds = [];
+        $load = static fn(string $file) => require $file;
         foreach (glob(dirname(__DIR__, 2) . '/bin/feeds/*.php') ?: [] as $path) {
             $key = basename($path, '.php');
             if (!preg_match('/^[a-z0-9][a-z0-9-]{0,47}$/D', $key)) {
                 continue;
             }
-            $feed = require $path;
-            if (!$feed instanceof Feed) {
-                throw new UnexpectedValueException("Feed module $key must return a Feed.");
+            $feed = $load($path);
+            if (!$feed instanceof Feed && !$feed instanceof UrlFeed) {
+                throw new UnexpectedValueException("Feed module $key must return a Feed or UrlFeed.");
             }
             Input::text($feed->name(), 'Feed name', 190);
             $reference = $feed->reference();

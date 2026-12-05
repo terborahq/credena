@@ -52,6 +52,27 @@ final class Monitoring extends Store
             WHERE s.revision = ? AND d.domain > ? ORDER BY d.domain LIMIT ' . $limit, [$revision, $after])->fetchAll(PDO::FETCH_COLUMN);
     }
 
+    public function matchingDomains(int $revision, array $candidates): array
+    {
+        $matches = [];
+        foreach (array_chunk($candidates, 250) as $chunk) {
+            $in = implode(',', array_fill(0, count($chunk), '?'));
+            $rows = $this->query("SELECT d.domain FROM monitored_domains d
+                JOIN monitoring_settings s ON s.id = 1 AND s.source = d.source
+                WHERE s.revision = ? AND d.domain IN ($in)", [$revision, ...$chunk])->fetchAll(PDO::FETCH_COLUMN);
+            foreach ($rows as $domain) {
+                $matches[$domain] = true;
+            }
+        }
+        return $matches;
+    }
+
+    public function inventoryCount(int $revision): int
+    {
+        return (int) $this->query('SELECT COUNT(*) FROM monitored_domains d
+            JOIN monitoring_settings s ON s.id = 1 AND s.source = d.source WHERE s.revision = ?', [$revision])->fetchColumn();
+    }
+
     public function startRun(string $key, string $feed): int
     {
         return $this->insert('monitoring_runs', [

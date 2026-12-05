@@ -14,11 +14,16 @@ final readonly class Sighting
         public ?string $note = null,
     ) {
         Input::choice($category, Catalog::CATEGORIES, 'threat category');
-        if ($url !== null && (strlen($url) > 16384 || preg_match('/[\p{Z}\p{C}]/u', $url) !== 0
-            || !filter_var($url, FILTER_VALIDATE_URL)
-            || !in_array(strtolower(parse_url($url, PHP_URL_SCHEME) ?? ''), ['http', 'https'], true))) {
+        if ($url !== null && !self::validUrl($url)) {
             throw new InvalidArgumentException('A sighting URL must be a valid HTTP or HTTPS URL.');
         }
         Input::text($note, 'Sighting note', 4000, false);
+    }
+
+    public static function validUrl(string $url): bool
+    {
+        return strlen($url) <= 16384 && preg_match('/[\p{Z}\p{C}]/u', $url) === 0
+            && filter_var($url, FILTER_VALIDATE_URL) !== false
+            && in_array(strtolower(parse_url($url, PHP_URL_SCHEME) ?? ''), ['http', 'https'], true);
     }
 }
