@@ -1,5 +1,5 @@
 {% import 'partials/icons.twig' as i %}
 <button type="button" class="btn btn-icon btn-ghost-secondary" data-theme-toggle hidden aria-pressed="false" aria-label="Dark mode" title="Dark mode">
-  <span class="theme-icon-light" aria-hidden="true">{{ i.icon('moon') }}</span>
-  <span class="theme-icon-dark" aria-hidden="true">{{ i.icon('sun') }}</span>
+  {{ i.icon('moon', 'icon theme-icon-light') }}
+  {{ i.icon('sun', 'icon theme-icon-dark') }}
 </button>

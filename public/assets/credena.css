@@ -90,8 +90,9 @@ body { min-width: 300px; }
   --tblr-btn-active-bg: var(--credena-accent-soft);
   --tblr-btn-active-color: var(--credena-accent);
 }
+[data-theme-toggle] > .icon { margin: 0; }
 [data-theme-toggle][hidden], .theme-icon-dark, [data-bs-theme="dark"] .theme-icon-light { display: none; }
-[data-bs-theme="dark"] .theme-icon-dark { display: inline-flex; }
+[data-bs-theme="dark"] .theme-icon-dark { display: block; }
 .panel-top { background-color: var(--tblr-bg-surface); min-height: 4.15rem; border-bottom: 1px solid var(--credena-divider); box-shadow: none; }
 .panel-nav { background-color: var(--tblr-bg-surface); min-height: 3.15rem; padding: 0; box-shadow: 0 1px 0 var(--credena-divider); }
 .panel-nav-links { gap: .45rem; }
