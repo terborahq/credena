@@ -7,6 +7,7 @@ APP_DIR=/opt/credena
 FPM_SOCKET=/run/php/credena.sock
 PHP_CONFIG=/etc/php
 PHP_BIN=/usr/bin
+PHP_FPM_BIN=/usr/sbin
 INSTALL_LOCK=/run/lock/credena-install.lock
 SYSTEM_PATH=/usr/sbin:/usr/bin:/sbin:/bin
 
@@ -40,6 +41,9 @@ cleanup_upgrade() {
     printf 'ERROR: Upgrade stopped while %s.\n' "$phase" >&2
     if [[ -n $backup && -f $backup/index.php ]]; then
       # Restore the previous app. Successful additive migrations stay applied.
+      if [[ -f $backup/credena-fpm.conf ]] && ! cp -p -- "$backup/credena-fpm.conf" "$pool"; then
+        restored=0
+      fi
       for entry in "${payload[@]}"; do
         if [[ -e $backup/$entry ]]; then
           if ! rm -rf -- "${APP_DIR:?}/${entry:?}" || ! mv -T -- "$backup/$entry" "$APP_DIR/$entry"; then
@@ -58,6 +62,27 @@ cleanup_upgrade() {
   if [[ -n $stage ]]; then rm -rf -- "$stage"; fi
   exit "$status"
 }
+
+upgrade_csv_limits() (
+  [[ ! -L $pool ]] || return 0
+  local updated
+  updated=$(mktemp "${pool%/*}/.credena-limits.XXXXXX")
+  trap 'rm -f -- "$updated"' EXIT
+  sed -e 's/^php_admin_value\[upload_max_filesize\] = 32M$/php_admin_value[upload_max_filesize] = 512M/' \
+    -e 's/^php_admin_value\[post_max_size\] = 34M$/php_admin_value[post_max_size] = 520M/' \
+    -e 's/^php_admin_value\[memory_limit\] = 256M$/php_value[memory_limit] = 256M/' "$pool" > "$updated"
+  if cmp -s -- "$pool" "$updated"; then
+    return 0
+  fi
+  if ! grep -Eq '^[[:space:]]*php_(admin_)?value\[max_input_time\][[:space:]]*=' "$updated"; then
+    printf '\nphp_admin_value[max_input_time] = 600\n' >> "$updated"
+  fi
+  cp -p -- "$pool" "$backup/credena-fpm.conf"
+  chown --reference="$pool" "$updated"
+  chmod --reference="$pool" "$updated"
+  mv -fT -- "$updated" "$pool"
+  "$PHP_FPM_BIN/php-fpm$php_version" -t
+)
 
 pause_web_requests() {
   local pids pid deadline=$((SECONDS + 60))
@@ -130,7 +155,8 @@ main() (
     fi
   done
   ((${#pools[@]} == 1)) || fail 'Could not identify a single installed Credena PHP-FPM pool.'
-  php_version=${pools[0]#"$PHP_CONFIG/"}
+  pool=${pools[0]}
+  php_version=${pool#"$PHP_CONFIG/"}
   php_version=${php_version%%/*}
   php_cli=$PHP_BIN/php$php_version
   fpm_service=php$php_version-fpm.service
@@ -182,6 +208,8 @@ PHP
 
   phase='applying database migrations'
   migrate_database
+  phase='configuring PHP-FPM upload limits'
+  upgrade_csv_limits
   phase='refreshing the application'
   as_credena rm -rf -- "$APP_DIR/var/twig"
   mv -fT -- "$stage/index.php.next" "$APP_DIR/public/index.php"

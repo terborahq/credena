@@ -137,12 +137,13 @@ pm.max_children = 4
 pm.process_idle_timeout = 10s
 pm.max_requests = 500
 clear_env = yes
-php_admin_value[upload_max_filesize] = 32M
-php_admin_value[post_max_size] = 34M
+php_admin_value[upload_max_filesize] = 512M
+php_admin_value[post_max_size] = 520M
+php_admin_value[max_input_time] = 600
 security.limit_extensions = .php
 php_admin_flag[display_errors] = off
 php_admin_flag[log_errors] = on
-php_admin_value[memory_limit] = 256M
+php_value[memory_limit] = 256M
 POOL
 }
 

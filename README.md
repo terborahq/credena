@@ -50,9 +50,17 @@ Authenticator apps are supported. To enable passkeys, set `WEB_AUTHN_ENABLED=tru
 
 ## Monitored domains
 
-On the first administrator sign-in, open Settings to choose a workspace source and prepare the domain inventory. For a registrar, upload the full portfolio as a UTF-8 CSV. Use one domain per line or a `domain` column in a CSV with headers. Commas, semicolons, and tabs are supported. Each successful import replaces the previous CSV inventory and activates it. Names are normalized to DNS format and duplicates are removed. Use **Settings → Inspect inventory** to verify imports or look up a monitored name. Feed matches appear in **Cases**.
+In **Settings**, upload a UTF-8 domain inventory for your registry or registrar. Use one domain per line or a `domain` column in a file with headers. Commas, semicolons, and tabs are supported. The optional headers are `tld`, `registrar_iana_id` and `status`. Leave any optional value blank if it is unavailable.
 
-Registry CZDS and registrar JSON API are planned sources. Settings records the source choice and registry TLDs. Selecting a planned source preserves any previous CSV import so that it can be reactivated in Settings.
+```csv
+domain,tld,registrar_iana_id,status
+one.example,example,1234,active
+two.example,example,,serverHold
+```
+
+A successful import activates the CSV inventory, adds new names and fills empty fields on existing names. Imports preserve existing names and populated fields. Domain names and TLDs are normalized to ASCII DNS form. A supplied TLD must match the domain's final label. **Settings → Inspect inventory** shows the imported metadata. Feed matches appear in **Cases**.
+
+Registry CZDS, authorized AXFR zone access and registrar JSON API are planned sources. Selecting a planned source preserves the CSV inventory so it can be reactivated in Settings.
 
 ## Upgrade an existing installation
 
@@ -71,7 +79,7 @@ composer install --no-dev --optimize-autoloader
 php bin/install-db.php --upgrade
 ```
 
-Clear the generated `var/twig` cache and reload PHP-FPM before resuming service. For CSV uploads up to 32 MiB, set `upload_max_filesize` to `32M` and `post_max_size` to `34M` in the PHP-FPM pool. The VPS installer sets these values automatically.
+Clear the generated `var/twig` cache and reload PHP-FPM before resuming service. The VPS installer and upgrader configure [CSV uploads up to 512 MiB](deploy/README.md#large-csv-uploads). The import handler has a 2 GiB PHP memory ceiling.
 
 ## Monitoring worker
 

@@ -26,8 +26,6 @@
     </div>
     {% if settings.source == 'registrar_api' or settings.source == 'registry_czds' %}
     <span class="badge bg-orange-lt text-orange ms-sm-auto">Integration planned</span>
-    {% elseif settings.source == 'registrar_csv' and settings.csv_imported_at is not null %}
-    <span class="small text-secondary ms-sm-auto">Last import {{ settings.csv_imported_at|date('Y-m-d H:i', 'UTC') }} UTC</span>
     {% endif %}
   </div>
 </section>
@@ -70,21 +68,27 @@
           <div class="form-hint">Separate TLDs with commas or spaces.</div>
           <button type="submit" class="btn {{ settings.source == 'registry_czds' ? 'btn-primary' : 'btn-outline-primary' }} mt-3">{{ settings.source == 'registry_czds' ? 'Save registry TLDs' : 'Use registry CZDS' }}</button>
         </form>
+        <div class="border-top pt-3 mt-4" id="registry-axfr">
+          <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
+            <h3 class="mb-0">AXFR zone access</h3><span class="badge bg-orange-lt text-orange">Coming soon</span>
+          </div>
+          <p class="text-secondary mb-0">Import delegated names through an authorized DNS zone transfer.</p>
+        </div>
       </div>
     </section>
   </div>
   <div class="col-lg-6">
     <section class="card h-100" id="registrar-csv">
-      <div class="card-header"><h2 class="card-title">Domain registrar</h2></div>
+      <div class="card-header"><h2 class="card-title">Registry or registrar inventory</h2></div>
       <div class="card-body">
         <h3>Import a CSV inventory</h3>
-        <p class="text-secondary">Upload your complete portfolio. A successful import selects CSV as the active source and replaces the previous CSV inventory.</p>
+        <p class="text-secondary">Add names and fill in missing details for existing names. A successful import activates the CSV inventory.</p>
         <form method="post" action="{{ route('settings.import') }}" enctype="multipart/form-data">
           {{ csrf.field|raw }}
           <input type="hidden" name="revision" value="{{ settings.revision }}">
           <label class="form-label" for="domains-csv">Domain inventory file</label>
           <input class="form-control" type="file" id="domains-csv" name="csv" accept=".csv,.tsv,text/csv,text/tab-separated-values" aria-describedby="csv-help" required>
-          <div id="csv-help" class="form-hint">UTF-8, one domain per row. For multiple columns, use a <code>domain</code> header. Up to 32 MiB.</div>
+          <div id="csv-help" class="form-hint">UTF-8, one domain per row. For a file with headers, use <code>domain</code> and optionally <code>tld</code>, <code>registrar_iana_id</code> and <code>status</code>. Up to {{ csvMaxMiB }} MiB.</div>
           <button type="submit" class="btn btn-primary mt-3">{{ i.icon('upload') }} Import and use CSV</button>
         </form>
         {% if settings.source != 'registrar_csv' %}
@@ -92,7 +96,7 @@
           {{ csrf.field|raw }}
           <input type="hidden" name="revision" value="{{ settings.revision }}">
           <input type="hidden" name="source" value="registrar_csv">
-          <button type="submit" class="btn btn-ghost-secondary">{{ settings.csv_imported_at is not null ? 'Use last CSV import' : 'Set CSV as source for later' }}</button>
+          <button type="submit" class="btn btn-ghost-secondary">{{ settings.csv_available ? 'Use CSV inventory' : 'Set CSV as source for later' }}</button>
         </form>
         {% endif %}
         <div class="border-top pt-3 mt-4">
@@ -113,8 +117,8 @@
     </section>
   </div>
 </div>
-{% if settings.csv_imported_at is not null and settings.source == 'registrar_csv' %}
-<p class="text-secondary mt-3">Choosing a planned integration pauses the CSV inventory. You can switch back to the last import at any time.</p>
+{% if settings.csv_available and settings.source == 'registrar_csv' %}
+<p class="text-secondary mt-3">Choosing a planned integration pauses the CSV inventory. You can reactivate the inventory in Settings.</p>
 {% endif %}
 {% endif %}
 {% endif %}

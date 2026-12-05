@@ -8,21 +8,31 @@ use InvalidArgumentException;
 
 final class DomainCsv
 {
-    public const MAX_BYTES = 32 * 1024 * 1024;
+    public const MAX_MIB = 512;
+    public const MAX_BYTES = self::MAX_MIB * 1024 * 1024;
     private const MAX_LINE_BYTES = 16384;
-    private const HEADERS = ['domain', 'domain_name', 'domainname', 'domains', 'fqdn'];
+    private const HEADERS = [
+        'domain' => 'domain', 'domain_name' => 'domain', 'domainname' => 'domain', 'domains' => 'domain', 'fqdn' => 'domain',
+        'tld' => 'tld',
+        'registrar_iana_id' => 'registrar_iana_id', 'sponsoring_registrar_iana_id' => 'registrar_iana_id', 'iana_id' => 'registrar_iana_id',
+        'status' => 'status', 'domain_status' => 'status', 'lifecycle_status' => 'status',
+    ];
 
-    /** @param resource $file */
+    /**
+     * @param resource $file
+     * @return Generator<array{domain: string, tld: ?string, registrar_iana_id: ?int, status: ?string}>
+     */
     public static function read($file): Generator
     {
-        $bytes = $lineNumber = $columns = $column = 0;
+        $bytes = $lineNumber = $columns = 0;
+        $indexes = ['domain' => 0];
         $separator = ',';
         $found = false;
         while (($line = fgets($file, self::MAX_LINE_BYTES + 2)) !== false) {
             $lineNumber++;
             $bytes += strlen($line);
             if ($bytes > self::MAX_BYTES) {
-                throw new InvalidArgumentException('The CSV must be at most 32 MiB.');
+                throw new InvalidArgumentException('The CSV must be at most ' . self::MAX_MIB . ' MiB.');
             }
             if (strlen($line) > self::MAX_LINE_BYTES || !mb_check_encoding($line, 'UTF-8') || str_contains($line, "\0")) {
                 throw new InvalidArgumentException("CSV row $lineNumber is too long or is not valid UTF-8.");
@@ -35,9 +45,9 @@ final class DomainCsv
             }
             $line = rtrim($line, "\r\n");
             if ($columns === 0) {
-                $header = self::findHeader($line);
+                $header = self::findHeader($line, $lineNumber);
                 if ($header !== null) {
-                    [$separator, $column, $columns] = $header;
+                    [$separator, $indexes, $columns] = $header;
                     self::validateRow($line, $separator, $lineNumber);
                     continue;
                 }
@@ -49,12 +59,12 @@ final class DomainCsv
                 throw new InvalidArgumentException("CSV row $lineNumber has the wrong number of columns. Use a domain header for files with multiple columns.");
             }
             try {
-                $domain = Domains::normalize($fields[$column] ?? '');
+                $domain = Domains::normalize($fields[$indexes['domain']] ?? '');
             } catch (InvalidArgumentException) {
                 throw new InvalidArgumentException("CSV row $lineNumber must contain a valid domain name without a URL.");
             }
             $found = true;
-            yield $domain;
+            yield ['domain' => $domain] + self::details($fields, $indexes, $domain, $lineNumber);
         }
         if (!feof($file)) {
             throw new InvalidArgumentException('The CSV could not be read. Try uploading it again.');
@@ -73,17 +83,50 @@ final class DomainCsv
         }
     }
 
-    private static function findHeader(string $line): ?array
+    private static function findHeader(string $line, int $lineNumber): ?array
     {
         foreach ([',', ';', "\t"] as $separator) {
             $fields = str_getcsv($line, $separator, escape: '');
+            $indexes = $duplicates = [];
             foreach ($fields as $index => $name) {
-                $header = strtolower(str_replace([' ', '-'], '_', trim($name ?? '')));
-                if (in_array($header, self::HEADERS, true)) {
-                    return [$separator, $index, count($fields)];
+                $label = strtolower(preg_replace('/[ -]+/', '_', trim($name ?? '')));
+                if (isset(self::HEADERS[$label])) {
+                    $column = self::HEADERS[$label];
+                    if (isset($indexes[$column])) {
+                        $duplicates[] = $column;
+                    }
+                    $indexes[$column] = $index;
                 }
+            }
+            if (isset($indexes['domain'])) {
+                if ($duplicates) {
+                    throw new InvalidArgumentException("CSV row $lineNumber contains duplicate inventory columns.");
+                }
+                return [$separator, $indexes, count($fields)];
             }
         }
         return null;
+    }
+
+    private static function details(array $fields, array $indexes, string $domain, int $lineNumber): array
+    {
+        $value = static fn(string $key): string => trim($fields[$indexes[$key] ?? -1] ?? '');
+        try {
+            $tld = Domains::tld($value('tld')) ?: null;
+            if ($tld !== null && $tld !== substr($domain, strrpos($domain, '.') + 1)) {
+                throw new InvalidArgumentException('The TLD must match the domain name.');
+            }
+            $iana = $value('registrar_iana_id');
+            if ($iana !== '' && (preg_match('/^[0-9]{1,10}$/D', $iana) !== 1 || (int) $iana < 1)) {
+                throw new InvalidArgumentException('Enter a positive sponsoring registrar IANA ID.');
+            }
+            $status = Input::text($value('status'), 'Status', 255, false);
+            if ($status !== null && preg_match('/\p{C}/u', $status)) {
+                throw new InvalidArgumentException('Status contains invalid characters.');
+            }
+            return ['tld' => $tld, 'registrar_iana_id' => $iana === '' ? null : (int) $iana, 'status' => $status];
+        } catch (InvalidArgumentException $error) {
+            throw new InvalidArgumentException("CSV row $lineNumber. " . $error->getMessage());
+        }
     }
 }

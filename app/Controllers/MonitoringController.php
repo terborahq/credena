@@ -86,7 +86,7 @@ final class MonitoringController extends Controller
                 throw new InvalidArgumentException('Choose a CSV file and try again.');
             }
             if ($upload->getSize() > DomainCsv::MAX_BYTES) {
-                throw new InvalidArgumentException('The CSV must be at most 32 MiB.');
+                throw new InvalidArgumentException('The CSV must be at most ' . DomainCsv::MAX_MIB . ' MiB.');
             }
             $store = $this->store();
             $revision = $this->revision((array) $request->getParsedBody());
@@ -95,14 +95,16 @@ final class MonitoringController extends Controller
                 throw new InvalidArgumentException('The CSV could not be opened. Try uploading it again.');
             }
             try {
-                $count = $store->replaceCsv(DomainCsv::read($file), $revision);
+                ini_set('memory_limit', '2048M');
+                set_time_limit(600);
+                $count = $store->mergeCsv(DomainCsv::read($file), $revision);
             } finally {
                 fclose($file);
             }
         } catch (InvalidArgumentException $error) {
             return $this->form($response->withStatus(422), $error->getMessage());
         }
-        flash('success', number_format($count) . ' domains imported from the registrar CSV.');
+        flash('success', 'CSV import complete. The inventory contains ' . number_format($count) . ($count === 1 ? ' domain.' : ' domains.'));
         return $response->withHeader('Location', route('settings'))->withStatus(303);
     }
 
@@ -112,6 +114,7 @@ final class MonitoringController extends Controller
         return view($response, 'settings.twig', [
             'settings' => $settings, 'sources' => Monitoring::SOURCES, 'error' => $error,
             'tlds' => $tlds ?? $settings['registry_tlds'] ?? '',
+            'csvMaxMiB' => DomainCsv::MAX_MIB,
         ]);
     }
 
