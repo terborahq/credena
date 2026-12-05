@@ -14,62 +14,20 @@ final class Monitor
     {
     }
 
-    public function run(string $key, Feed $feed, int $revision): bool
+    public function run(string $key, Feed|UrlFeed $feed, int $revision): bool
     {
         $name = $feed->name();
-        $reference = $feed->reference();
         $runId = $this->inventory->startRun('worker:' . $key . ':' . bin2hex(random_bytes(12)), $name);
-        $limit = $this->concurrency * 2;
         $reviewed = $failed = 0;
         $reason = null;
         try {
-            Coroutine\run(function () use ($feed, $key, $name, $reference, $revision, $runId, $limit, &$reviewed, &$failed, &$reason) {
-                $jobs = new Channel($limit);
-                $results = new Channel($limit);
-                for ($index = 0; $index < $this->concurrency; $index++) {
-                    Coroutine::create($this->worker(...), clone $feed, $jobs, $results);
-                }
-
-                try {
-                    $after = '';
-                    $failedBatches = 0;
-                    while ($domains = $this->inventory->inventoryBatch($revision, $after, $limit)) {
-                        foreach ($domains as $domain) {
-                            $jobs->push($domain);
-                        }
-                        $blocked = false;
-                        $batchReviewed = 0;
-                        foreach ($domains as $_) {
-                            [$domain, $seenAt, $sightings, $error] = $results->pop();
-                            if ($error !== null) {
-                                $blocked = $blocked || $error instanceof FeedAccessDenied;
-                                $failed++;
-                                continue;
-                            }
-                            foreach ($sightings as $sighting) {
-                                if (!$this->cases->recordMonitoring($runId, $revision, $key, $name, $reference, $domain, $sighting, $seenAt)) {
-                                    $reason = 'The domain source changed during this run.';
-                                    break 3;
-                                }
-                            }
-                            $reviewed++;
-                            $batchReviewed++;
-                        }
-                        $this->inventory->updateRun($runId, $reviewed, $failed);
-                        $failedBatches = $batchReviewed > 0 ? 0 : $failedBatches + 1;
-                        if ($blocked || $failedBatches >= 2) {
-                            $reason = $blocked ? 'The feed denied access.' : 'The feed failed all lookups in two consecutive batches.';
-                            break;
-                        }
-                        $after = end($domains);
-                    }
-                    if ((int) ($this->inventory->settings()['revision'] ?? -1) !== $revision) {
-                        $reason = 'The domain source changed during this run.';
-                    }
-                } finally {
-                    $jobs->close();
-                }
-            });
+            if ($feed instanceof UrlFeed) {
+                [$reviewed, $reason] = $this->scanUrls($key, $feed, $revision, $runId);
+            } else {
+                $this->scanDomains($key, $feed, $revision, $runId, $reviewed, $failed, $reason);
+            }
+        } catch (FeedRefreshFailed $error) {
+            $reason = $error->getMessage();
         } catch (Throwable $error) {
             $this->inventory->updateRun($runId, $reviewed, $failed, $reviewed ? 'partial' : 'failed', 'The worker stopped unexpectedly.');
             throw $error;
@@ -79,6 +37,77 @@ final class Monitor
         $this->inventory->updateRun($runId, $reviewed, $failed, $status, $reason);
         fwrite(STDOUT, "$name: $status, $reviewed checked, $failed failed.\n");
         return $status === 'completed';
+    }
+
+    private function scanUrls(string $key, UrlFeed $feed, int $revision, int $runId): array
+    {
+        [$path, $seenAt] = $feed->snapshot($key);
+        $name = $feed->name();
+        $reference = $feed->reference();
+        foreach ($feed->matches($path, $this->inventory, $revision) as [$domain, $sighting]) {
+            if (!$this->cases->recordMonitoring($runId, $revision, $key, $name, $reference, $domain, $sighting, $seenAt)) {
+                return [0, 'The domain source changed during this run.'];
+            }
+        }
+        $reviewed = $this->inventory->inventoryCount($revision);
+        if ((int) ($this->inventory->settings()['revision'] ?? -1) !== $revision) {
+            return [0, 'The domain source changed during this run.'];
+        }
+        return [$reviewed, null];
+    }
+
+    private function scanDomains(string $key, Feed $feed, int $revision, int $runId, int &$reviewed, int &$failed, ?string &$reason): void
+    {
+        $name = $feed->name();
+        $reference = $feed->reference();
+        $limit = $this->concurrency * 2;
+        Coroutine\run(function () use ($feed, $key, $name, $reference, $revision, $runId, $limit, &$reviewed, &$failed, &$reason) {
+            $jobs = new Channel($limit);
+            $results = new Channel($limit);
+            for ($index = 0; $index < $this->concurrency; $index++) {
+                Coroutine::create($this->worker(...), clone $feed, $jobs, $results);
+            }
+
+            try {
+                $after = '';
+                $failedBatches = 0;
+                while ($domains = $this->inventory->inventoryBatch($revision, $after, $limit)) {
+                    foreach ($domains as $domain) {
+                        $jobs->push($domain);
+                    }
+                    $blocked = false;
+                    $batchReviewed = 0;
+                    foreach ($domains as $_) {
+                        [$domain, $seenAt, $sightings, $error] = $results->pop();
+                        if ($error !== null) {
+                            $blocked = $blocked || $error instanceof FeedAccessDenied;
+                            $failed++;
+                            continue;
+                        }
+                        foreach ($sightings as $sighting) {
+                            if (!$this->cases->recordMonitoring($runId, $revision, $key, $name, $reference, $domain, $sighting, $seenAt)) {
+                                $reason = 'The domain source changed during this run.';
+                                break 3;
+                            }
+                        }
+                        $reviewed++;
+                        $batchReviewed++;
+                    }
+                    $this->inventory->updateRun($runId, $reviewed, $failed);
+                    $failedBatches = $batchReviewed > 0 ? 0 : $failedBatches + 1;
+                    if ($blocked || $failedBatches >= 2) {
+                        $reason = $blocked ? 'The feed denied access.' : 'The feed failed all lookups in two consecutive batches.';
+                        break;
+                    }
+                    $after = end($domains);
+                }
+                if ((int) ($this->inventory->settings()['revision'] ?? -1) !== $revision) {
+                    $reason = 'The domain source changed during this run.';
+                }
+            } finally {
+                $jobs->close();
+            }
+        });
     }
 
     private function worker(Feed $feed, Channel $jobs, Channel $results): void
