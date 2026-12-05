@@ -89,7 +89,7 @@ try {
             throw new RuntimeException("Could not read migration $version.");
         }
         try {
-            executeSchema($pdo, $driver, $sql);
+            executeSchema($pdo, $driver, str_replace('{{evidence_text}}', $driver === 'mysql' ? 'MEDIUMTEXT' : 'TEXT', $sql));
             $record->execute([$version, time()]);
         } catch (Throwable $error) {
             throw new RuntimeException("Migration $version failed. " . $error->getMessage(), previous: $error);

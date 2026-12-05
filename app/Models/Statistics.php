@@ -29,10 +29,8 @@ final class Statistics extends Store
             . ($tld === '' ? '' : ' AND (target.tld = ? OR (e.domain_id IS NULL' . $tldScope . '))')
             . ' GROUP BY e.action_type, e.outcome ORDER BY total DESC, label, e.outcome', $tld === '' ? $range : [...$range, $tld, $tld]);
 
-        $runScope = $tld === '' ? '' : ' AND scope_name = ?';
         $coverage = $this->monitoringCoverage($from, $until, $tld);
-        $runCounts = $this->rows("SELECT status AS label, COUNT(*) AS total FROM monitoring_runs
-            WHERE finished_at >= ? AND finished_at < ?" . $runScope . ' GROUP BY status ORDER BY label', $params);
+        $runCounts = $coverage['run_counts'];
         // Group days in UTC the same way across all supported databases.
         $pdoDriver = $this->pdo->getAttribute(PDO::ATTR_DRIVER_NAME);
         $day = $pdoDriver === 'mysql' ? 'c.discovered_at DIV 86400' : '(c.discovered_at / 86400)';
@@ -52,9 +50,7 @@ final class Statistics extends Store
 
     public function monitoringCoverage(int $from, int $until, string $tld): array
     {
-        $runScope = $tld === '' ? '' : ' AND scope_name = ?';
-        return $this->row("SELECT COUNT(*) AS runs, SUM(domains_reviewed) AS reviewed, SUM(domains_failed) AS failed
-            FROM monitoring_runs WHERE finished_at >= ? AND finished_at < ? AND status IN ('completed','partial','failed')" . $runScope, $tld === '' ? [$from, $until] : [$from, $until, $tld]);
+        return (new Coverage($this->pdo))->report($from, $until, $tld);
     }
 
     public function caseDomains(int $from, int $until, string $tld): iterable

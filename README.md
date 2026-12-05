@@ -171,11 +171,27 @@ The Statistics panel groups discoveries by day, category, source and current cas
 
 The category list and reporting fields are informed by [ICANN’s Specification 11(3)(b) advisory](https://www.icann.org/en/contracted-parties/advisories/documents/advisory-new-gtld-registry-agreement-specification-11-3b-08-06-2017-en/). The **Spam as a delivery vector** category follows [ICANN’s description of the DNS Abuse amendments](https://www.icann.org/en/announcements/details/new-report-icanns-enforcement-of-dns-abuse-mitigation-requirements-08-11-2024-en). The worker is one part of a Specification 11 monitoring program. Operators determine their analysis schedule and retain their reports and supporting evidence.
 
+### Coverage and methodology
+
+Run the normal [database upgrade](#upgrade-an-existing-installation) to enable per-TLD coverage. Each new run records a breakdown by TLD, including runs over mixed inventories. Statistics, its CSV and unfiltered period PDFs show distinct inventory and successfully checked names, attempts, failures, skipped checks, unchecked names and elapsed UTC days with no successful check. Credena saves the inventory names locally once per revision so it can deduplicate names across imports. A name counts as checked when at least one configured feed successfully checks it. The same name can produce multiple attempts across feeds or runs.
+
+A successful live lookup records the result for one domain. A successfully parsed downloaded list counts as one comparison per inventory name, including when the list has no matching sightings. Failed lookups count separately. A failed download leaves the inventory comparisons skipped. Daily gaps cover completed UTC days within the selected range. Legacy runs retain their aggregate totals, and exact coverage starts with the new runs.
+
+| DNS abuse category | Method |
+| --- | --- |
+| Phishing | Spamhaus DBL phishing codes, OpenPhish, PhishTank and NetAPI phishing signals. |
+| Malware | SURBL MW, Spamhaus DBL malware codes, URLhaus and NetAPI malware sinkhole signals. |
+| Botnets | Spamhaus DBL botnet codes. |
+| Pharming | Use a dedicated source or compare trusted DNS and delegation observations with a known-good baseline. Investigate discrepancies and record corroborated redirect or resolution abuse. |
+| Spam as a delivery vector | Use verified abuse reports or mail-gateway evidence to connect a message to phishing, malware, botnets or pharming. Retain relevant headers and defanged URLs in the case evidence. |
+
+Pharming and spam-as-delivery rely on operator review or a dedicated feed module. URLAbuse DBL supplies unclassified leads for analyst review. Record the check sources, dates and results for any analysis performed outside the worker, including checks that found no abuse. Report each category and document source outages, gaps and follow-up checks.
+
 ## Monitoring records and evidence
 
 The CLI worker loads `bootstrap/database.php` and uses the same `App\Models\CaseStore` as the panel. Feed modules return sightings and the worker handles storage.
 
-- Each feed run has a unique `run_key`, start and finish times in Unix seconds, status, and counts of reviewed and failed domain checks. Runs against a single-TLD inventory use its ASCII TLD for the Statistics filter. Multi-TLD inventories use the workspace scope and contribute to unfiltered coverage.
+- Each feed run has a unique `run_key`, start and finish times in Unix seconds, status, and counts of reviewed and failed domain checks. The worker records detailed coverage by TLD even when a run uses the workspace scope.
 - The worker uses `CaseStore::recordMonitoring()` to group cases by feed, domain and category. The reported URL distinguishes individual sightings within a case when the feed supplies one. Repeated matches advance last seen and link to the latest positive monitoring run. Credena retains the source reference and attempts an initial evidence capture for any case domain without a snapshot.
 - SURBL MW, Spamhaus DBL and URLAbuse DBL record the time a newer successful check first finds a previous listing absent. The event identifies the clearing run on the timeline. A later match renews the sighting. Failed checks leave sightings untouched, downloaded feeds leave delisting to an analyst, and case status still follows the case workflow.
 - Snapshots store available DNS records, IP details, domain statuses and registration events as JSON arrays. Each snapshot has its own capture time. RDAP registration events retain their supplied action and date. Keep run records and evidence alongside the PDF and CSV reports you export for retention.

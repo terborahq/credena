@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Monitoring\RunCoverage;
 use InvalidArgumentException;
 use PDO;
 use PDOException;
@@ -97,6 +98,16 @@ final class Monitoring extends Store
     {
         $this->query('UPDATE monitoring_runs SET domains_reviewed = ?, domains_failed = ?, status = ?, finished_at = ?, details = ? WHERE id = ?',
             [$reviewed, $failed, $status, $status === 'running' ? null : time(), $detail, $id]);
+    }
+
+    public function finishRun(int $id, int $reviewed, int $failed, string $status, ?string $detail, ?RunCoverage $coverage): void
+    {
+        $this->transaction(function () use ($id, $reviewed, $failed, $status, $detail, $coverage) {
+            if ($coverage !== null) {
+                (new Coverage($this->pdo))->saveRun($id, $coverage);
+            }
+            $this->updateRun($id, $reviewed, $failed, $status, $detail);
+        });
     }
 
     public function latestRun(string $feedKey): ?array
