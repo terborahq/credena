@@ -3,6 +3,7 @@
 // Slim / Twig application wiring adapted from Argora Foundry (MIT).
 
 use App\Auth\Auth;
+use App\Lib\DomainEvidence;
 use App\Models\CaseStore;
 use DI\Container;
 use Psr\Http\Message\ServerRequestInterface;
@@ -42,7 +43,7 @@ $container->set('db', $db);
 $container->set('pinga', static fn() => new \Pinga\Auth\Auth($pdo));
 $container->set('auth', static fn() => new Auth());
 $container->set('flash', static fn() => new Slim\Flash\Messages());
-$container->set(CaseStore::class, static fn() => new CaseStore($pdo));
+$container->set(CaseStore::class, static fn() => new CaseStore($pdo, new DomainEvidence()));
 
 $container->set('view', static function () use ($container) {
     $view = Twig::create(dirname(__DIR__) . '/resources/views', [

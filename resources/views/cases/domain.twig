@@ -61,7 +61,7 @@
         <details class="list-group-item evidence-record" {{ loop.first ? 'open' }}>
           <summary><strong>{{ snapshot.captured_at|date('M j, Y H:i','UTC') }} UTC</strong>
             {% if snapshot.registration_source %}<span class="badge bg-teal-lt ms-2">{{ catalog.registrationSources[snapshot.registration_source] }}</span>{% endif %}
-            <span class="text-secondary small ms-2">{{ snapshot.username|default('Monitoring') }}</span>
+            <span class="text-secondary small ms-2">{{ snapshot.username|default('Automatic capture') }}</span>
           </summary>
           <div class="mt-3">
             <dl class="pair-list mb-3">
