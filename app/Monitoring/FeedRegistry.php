@@ -7,7 +7,7 @@ use UnexpectedValueException;
 
 final class FeedRegistry
 {
-    /** @return array<string, Feed|UrlFeed> */
+    /** @return array<string, Feed|CachedFeed> */
     public static function discover(): array
     {
         $feeds = [];
@@ -18,8 +18,8 @@ final class FeedRegistry
                 continue;
             }
             $feed = $load($path);
-            if (!$feed instanceof Feed && !$feed instanceof UrlFeed) {
-                throw new UnexpectedValueException("Feed module $key must return a Feed or UrlFeed.");
+            if (!$feed instanceof Feed && !$feed instanceof CachedFeed) {
+                throw new UnexpectedValueException("Feed module $key must return a Feed or CachedFeed.");
             }
             Input::text($feed->name(), 'Feed name', 190);
             $reference = $feed->reference();

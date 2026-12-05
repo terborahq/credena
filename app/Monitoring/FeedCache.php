@@ -2,18 +2,20 @@
 
 namespace App\Monitoring;
 
-final class UrlFeedCache
+use Generator;
+
+final class FeedCache
 {
     private const MAX_BYTES = 64 * 1024 * 1024;
 
-    /** @return array{string, int} Cached URL list path and download time. */
-    public function snapshot(string $key, string $endpoint, int $interval, string $userAgent, callable $read, ?string $redirectPrefix): array
+    /** @return array{string, int} Cached data file path and download time. */
+    public function snapshot(string $key, string $endpoint, int $interval, string $userAgent, callable $read, ?string $redirectPrefix = null, string $extension = 'urls'): array
     {
         $directory = dirname(__DIR__, 2) . '/var/feeds';
         if (!is_dir($directory) && !@mkdir($directory, 0700, true) && !is_dir($directory)) {
             throw new FeedRefreshFailed('The feed cache directory could not be created.');
         }
-        $path = "$directory/$key.urls";
+        $path = "$directory/$key.$extension";
         $attempt = "$directory/$key.attempt";
         clearstatcache();
         $downloadedAt = is_file($path) ? filemtime($path) : false;
@@ -32,7 +34,7 @@ final class UrlFeedCache
             throw new FeedRefreshFailed('The feed download attempt could not be recorded.');
         }
         $download = tmpfile();
-        $staged = @tempnam($directory, 'urls-');
+        $staged = @tempnam($directory, 'feed-');
         if ($download === false || $staged === false) {
             if (is_resource($download)) {
                 fclose($download);
@@ -50,8 +52,8 @@ final class UrlFeedCache
                 throw new FeedRefreshFailed('The temporary feed cache could not be opened.');
             }
             try {
-                foreach ($read($download) as $url) {
-                    if (fwrite($output, $url . "\n") !== strlen($url) + 1) {
+                foreach ($read($download) as $line) {
+                    if (fwrite($output, $line . "\n") !== strlen($line) + 1) {
                         throw new FeedRefreshFailed('The feed cache could not be written.');
                     }
                 }
@@ -72,6 +74,25 @@ final class UrlFeedCache
             if (is_file($staged)) {
                 unlink($staged);
             }
+        }
+    }
+
+    /** @param resource $stream */
+    public static function lines($stream): Generator
+    {
+        $first = true;
+        while (($line = fgets($stream, 65538)) !== false) {
+            if (strlen($line) > 65536 || str_contains($line, "\0") || !mb_check_encoding($line, 'UTF-8')) {
+                throw new FeedRefreshFailed('The feed contains an invalid or oversized line.');
+            }
+            if ($first && str_starts_with($line, "\xEF\xBB\xBF")) {
+                $line = substr($line, 3);
+            }
+            $first = false;
+            yield rtrim($line, "\r\n");
+        }
+        if (!feof($stream)) {
+            throw new FeedRefreshFailed('The feed file could not be read.');
         }
     }
 

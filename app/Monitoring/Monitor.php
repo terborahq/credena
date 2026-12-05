@@ -14,15 +14,15 @@ final class Monitor
     {
     }
 
-    public function run(string $key, Feed|UrlFeed $feed, int $revision): bool
+    public function run(string $key, Feed|CachedFeed $feed, int $revision): bool
     {
         $name = $feed->name();
         $runId = $this->inventory->startRun('worker:' . $key . ':' . bin2hex(random_bytes(12)), $name);
         $reviewed = $failed = 0;
         $reason = null;
         try {
-            if ($feed instanceof UrlFeed) {
-                [$reviewed, $reason] = $this->scanUrls($key, $feed, $revision, $runId);
+            if ($feed instanceof CachedFeed) {
+                [$reviewed, $reason] = $this->scanCached($key, $feed, $revision, $runId);
             } else {
                 $this->scanDomains($key, $feed, $revision, $runId, $reviewed, $failed, $reason);
             }
@@ -39,7 +39,7 @@ final class Monitor
         return $status === 'completed';
     }
 
-    private function scanUrls(string $key, UrlFeed $feed, int $revision, int $runId): array
+    private function scanCached(string $key, CachedFeed $feed, int $revision, int $runId): array
     {
         [$path, $seenAt] = $feed->snapshot($key);
         $name = $feed->name();

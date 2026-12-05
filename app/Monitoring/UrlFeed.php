@@ -7,7 +7,7 @@ use App\Models\Monitoring;
 use Generator;
 use InvalidArgumentException;
 
-final readonly class UrlFeed implements FeedSource
+final readonly class UrlFeed implements CachedFeed
 {
     private const BATCH_SIZE = 200;
 
@@ -46,7 +46,7 @@ final readonly class UrlFeed implements FeedSource
 
     public function snapshot(string $key): array
     {
-        $cache = new UrlFeedCache();
+        $cache = new FeedCache();
         return $cache->snapshot($key, $this->endpoint, $this->refreshInterval, $this->userAgent, $this->readDownload(...), $this->redirectPrefix);
     }
 
@@ -55,7 +55,7 @@ final readonly class UrlFeed implements FeedSource
     {
         $columns = null;
         $valid = 0;
-        foreach ($this->lines($stream) as $line) {
+        foreach (FeedCache::lines($stream) as $line) {
             $line = trim($line);
             if ($line === '') {
                 continue;
@@ -111,7 +111,7 @@ final readonly class UrlFeed implements FeedSource
         }
         try {
             $batch = [];
-            foreach ($this->lines($stream) as $url) {
+            foreach (FeedCache::lines($stream) as $url) {
                 $batch[] = $url;
                 if (count($batch) === self::BATCH_SIZE) {
                     yield from $this->matchBatch($batch, $inventory, $revision);
@@ -161,24 +161,5 @@ final readonly class UrlFeed implements FeedSource
             $host = substr($host, $dot + 1);
         }
         return $domains;
-    }
-
-    /** @param resource $stream */
-    private function lines($stream): Generator
-    {
-        $first = true;
-        while (($line = fgets($stream, 65538)) !== false) {
-            if (strlen($line) > 65536 || str_contains($line, "\0") || !mb_check_encoding($line, 'UTF-8')) {
-                throw new FeedRefreshFailed('The feed contains an invalid or oversized line.');
-            }
-            if ($first && str_starts_with($line, "\xEF\xBB\xBF")) {
-                $line = substr($line, 3);
-            }
-            $first = false;
-            yield rtrim($line, "\r\n");
-        }
-        if (!feof($stream)) {
-            throw new FeedRefreshFailed('The feed file could not be read.');
-        }
     }
 }
