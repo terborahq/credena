@@ -11,9 +11,7 @@ final class AuditCsv
             $write = static function (array $row) use ($stream): void {
                 // Protect spreadsheet users from formulas in names, notes and source labels.
                 foreach ($row as &$value) {
-                    if (is_string($value) && preg_match('/^[\x00-\x20]*[=+@-]/', $value)) {
-                        $value = "'" . $value;
-                    }
+                    $value = self::safeCell($value);
                 }
                 unset($value);
                 fputcsv($stream, array_pad($row, 12, ''), ',', '"', '');
@@ -41,6 +39,11 @@ final class AuditCsv
                 'Cases in scope' => count($report['cases']),
             ] + $checks as $label => $value) {
                 $write(['Summary', '', '', '', $label, '', '', '', '', '', '', $value]);
+            }
+            foreach (array_intersect_key(ReportMetadata::LABELS, $issue) as $field => $label) {
+                if (isset($issue[$field])) {
+                    $write(['Summary', '', '', '', $label, '', '', '', '', '', '', $issue[$field]]);
+                }
             }
             $write(['Method', '', '', '', 'Finding key', '', '', '', '', '', '',
                 'One finding per domain and category with a discovery or sighting in the period. A feed-run observation is one recorded positive detection in one run.']);
@@ -94,5 +97,10 @@ final class AuditCsv
     private static function date(int $timestamp): string
     {
         return gmdate('Y-m-d H:i:s', $timestamp);
+    }
+
+    public static function safeCell(mixed $value): mixed
+    {
+        return is_string($value) && preg_match('/^[\x00-\x20]*[=+@-]/', $value) ? "'" . $value : $value;
     }
 }

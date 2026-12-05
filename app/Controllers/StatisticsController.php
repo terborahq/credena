@@ -2,7 +2,10 @@
 
 namespace App\Controllers;
 
+use App\Lib\AuditCsv;
 use App\Lib\Input;
+use App\Lib\ReportMetadata;
+use App\Models\Accounts;
 use App\Models\Catalog;
 use App\Models\Domains;
 use App\Models\Statistics;
@@ -44,6 +47,10 @@ final class StatisticsController extends Controller
             'Successful checks' => $coverage['reviewed'] ?? 'No run data', 'Failed checks' => $coverage['failed'] ?? 'No run data',
             'Skipped checks' => $coverage['skipped'] ?? 'No domain-level run data'] as $label => $value) {
             $write(['Summary', $label, $value]);
+        }
+        $author = (new Accounts(pdo()))->account((int) auth()->getUserId()) ?? [];
+        foreach (ReportMetadata::fromAccount($author) as $field => $value) {
+            $write(['Summary', ReportMetadata::LABELS[$field], AuditCsv::safeCell($value)]);
         }
         if ($coverage['by_tld']) {
             $write(['TLD coverage', 'TLD', 'Inventory names', 'Unique checked', 'Check attempts', 'Failed', 'Skipped', 'Unchecked names', 'Elapsed UTC days without checks']);

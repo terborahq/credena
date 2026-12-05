@@ -3,6 +3,7 @@
 namespace App\Controllers;
 
 use App\Lib\Input;
+use App\Lib\ReportMetadata;
 use App\Lib\ReportPdf;
 use App\Models\Accounts;
 use App\Models\Catalog;
@@ -43,6 +44,7 @@ final class ReportsController extends Controller
             $status = '';
             $scope = 'Current queue (open and pending)';
             $filename = 'credena-current-cases';
+            $metadata = ReportMetadata::fromAccount((new Accounts(pdo()))->account((int) $user['id']) ?? []);
             if ($mode === 'period') {
                 $start = Input::text($input['from'] ?? null, 'Start date', 10);
                 $end = Input::text($input['to'] ?? null, 'End date', 10);
@@ -54,6 +56,7 @@ final class ReportsController extends Controller
                 $status = Input::choice($input['status'] ?? '', ['' => 'All statuses'] + Catalog::STATUSES, 'status');
                 $scope = "$start through $end (UTC)";
                 $filename = "credena-$start-to-$end";
+                $metadata['period_note'] = Input::text($input['period_note'] ?? null, 'Period note', 500, false);
             }
             $tld = Domains::tld($input['tld'] ?? null);
             $domainText = Input::text($input['domains'] ?? null, 'Domain names', 10000, false);
@@ -70,7 +73,7 @@ final class ReportsController extends Controller
         if ($status !== '') {
             $filters[] = Catalog::STATUSES[$status] . ' cases';
         }
-        $pdf = (new ReportPdf())->render($report, $scope, $filters, $domains, $until);
+        $pdf = (new ReportPdf())->render($report, $scope, $filters, $domains, $until, $metadata);
 
         return $response->withHeader('Content-Type', 'application/pdf')
             ->withHeader('Content-Disposition', "attachment; filename=\"$filename.pdf\"")
@@ -82,7 +85,7 @@ final class ReportsController extends Controller
     {
         $defaults = [
             'from' => gmdate('Y-m-d', time() - 29 * 86400), 'to' => gmdate('Y-m-d'),
-            'tld' => '', 'domains' => '', 'status' => '', 'assignee' => '',
+            'tld' => '', 'domains' => '', 'status' => '', 'assignee' => '', 'period_note' => '',
         ];
         $fields = array_intersect_key(array_filter($input, static fn($value) => is_string($value) && mb_check_encoding($value)), $defaults);
         return view($response, 'reports.twig', [

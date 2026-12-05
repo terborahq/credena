@@ -19,6 +19,10 @@
       <div class="card-body">
         <dl class="pair-list">
           <dt>Issued</dt><dd>{{ issue.issued_at|date('Y-m-d H:i:s', 'UTC') }} UTC by {{ issue.issuer }}</dd>
+          {% set signature = [issue.signature_name, issue.signature_role, issue.signature_contact]|filter(value => value is not null and value != '') %}
+          {% if signature %}<dt>Report signature</dt><dd>{{ signature|join(' · ') }}</dd>{% endif %}
+          {% if issue.registrar_iana_id %}<dt>Registrar IANA ID</dt><dd>{{ issue.registrar_iana_id }}</dd>{% endif %}
+          {% if issue.period_note is not null %}<dt>Period note</dt><dd>{{ issue.period_note|nl2br }}</dd>{% endif %}
           <dt>Archive ID</dt><dd class="font-monospace">{{ issue.id }}</dd>
           <dt>Unique findings</dt><dd>{{ issue.finding_count|number_format }}</dd>
           <dt>Sighting records</dt><dd>{{ issue.sighting_count|number_format }}</dd>
@@ -49,7 +53,9 @@
     <div class="card-body">
       <p class="text-secondary">Issue version {{ issue.version + 1 }} using the latest records for this period. Both versions stay available.</p>
       <label class="form-label" for="archive-reason">Correction reason</label>
-      <textarea class="form-control" id="archive-reason" name="reason" rows="3" maxlength="500" required></textarea>
+      <textarea class="form-control" id="archive-reason" name="reason" rows="3" maxlength="500" required>{{ reason }}</textarea>
+      <label class="form-label mt-3" for="archive-period-note">Period note <span class="text-secondary">(optional)</span></label>
+      <textarea class="form-control" id="archive-period-note" name="period_note" rows="2" maxlength="500">{{ period_note }}</textarea>
     </div>
     <div class="card-footer"><button class="btn btn-primary" type="submit">Issue corrected version</button></div>
   </form></div>
@@ -62,9 +68,10 @@
   <div class="card-header"><h2 class="card-title">Issue a period report</h2></div>
   <div class="card-body">
     <div class="row g-3">
-      <div class="col-sm-4"><label class="form-label" for="archive-tld">TLD</label><input class="form-control" id="archive-tld" name="tld" maxlength="64" placeholder="example" required></div>
+      <div class="col-sm-4"><label class="form-label" for="archive-tld">TLD</label><input class="form-control" id="archive-tld" name="tld" value="{{ tld }}" maxlength="64" placeholder="example" required></div>
       <div class="col-sm-4"><label class="form-label" for="archive-from">From (UTC)</label><input class="form-control" id="archive-from" name="from" type="date" value="{{ from }}" required></div>
       <div class="col-sm-4"><label class="form-label" for="archive-through">Through (UTC)</label><input class="form-control" id="archive-through" name="through" type="date" value="{{ through }}" required></div>
+      <div class="col-12"><label class="form-label" for="archive-period-note">Period note <span class="text-secondary">(optional)</span></label><textarea class="form-control" id="archive-period-note" name="period_note" rows="2" maxlength="500">{{ period_note }}</textarea></div>
     </div>
     <p class="form-hint mb-0">Save both files even when the period has zero findings. Choosing an existing period opens its latest version.</p>
   </div>

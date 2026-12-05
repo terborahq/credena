@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Lib\AuditCsv;
 use App\Lib\Input;
+use App\Lib\ReportMetadata;
 use App\Lib\ReportPdf;
 use InvalidArgumentException;
 use PDO;
@@ -14,6 +15,8 @@ final class ReportArchive extends Store
 {
     public const PAGE_SIZE = 25;
     private const PART_BYTES = 262144;
+    private const WITH_ANNOTATIONS = 'SELECT a.*, n.registrar_iana_id, n.signature_name, n.signature_role, n.signature_contact, n.period_note
+        FROM report_archive a LEFT JOIN report_archive_annotations n ON n.archive_id = a.id';
 
     public static function period(mixed $start, mixed $end): array
     {
@@ -38,7 +41,7 @@ final class ReportArchive extends Store
 
     public function find(string $id): ?array
     {
-        return $this->row('SELECT * FROM report_archive WHERE id = ?', [$id]);
+        return $this->row(self::WITH_ANNOTATIONS . ' WHERE a.id = ?', [$id]);
     }
 
     public function successor(string $id): ?array
@@ -46,7 +49,8 @@ final class ReportArchive extends Store
         return $this->row('SELECT id, version FROM report_archive WHERE supersedes_id = ?', [$id]);
     }
 
-    public function issue(?string $tld, int $from, int $until, string $issuer, ?string $supersedes = null, ?string $reason = null): array
+    public function issue(?string $tld, int $from, int $until, string $issuer, ?string $supersedes = null, ?string $reason = null,
+        array $metadata = []): array
     {
         $workspace = $tld === null;
         $tld = Domains::tld($tld);
@@ -70,16 +74,23 @@ final class ReportArchive extends Store
             'finding_count' => count($report['findings']), 'sighting_count' => $report['sightingCount'],
             'observation_count' => $report['observationCount'],
         ];
+        $metadata = array_intersect_key($metadata, ReportMetadata::LABELS);
         $label = $tld === '' ? 'Workspace' : 'TLD .' . $tld;
-        $pdf = (new ReportPdf())->render($report, Reports::periodLabel($from, $until), [$label], [], $until, $issue);
-        $csv = AuditCsv::render($report, $issue);
+        $pdf = (new ReportPdf())->render($report, Reports::periodLabel($from, $until), [$label], [], $until, $issue + $metadata);
+        $csv = AuditCsv::render($report, $issue + $metadata);
         $issue += ['pdf_sha256' => hash('sha256', $pdf), 'csv_sha256' => hash('sha256', $csv)];
 
         try {
-            $this->transaction(function () use ($issue, $pdf, $csv) {
+            $this->transaction(function () use ($issue, $metadata, $pdf, $csv) {
                 $columns = implode(', ', array_keys($issue));
                 $params = implode(', ', array_fill(0, count($issue), '?'));
                 $this->query("INSERT INTO report_archive ($columns) VALUES ($params)", array_values($issue));
+                if ($metadata) {
+                    $this->query('INSERT INTO report_archive_annotations
+                        (archive_id, registrar_iana_id, signature_name, signature_role, signature_contact, period_note) VALUES (?, ?, ?, ?, ?, ?)',
+                        [$issue['id'], $metadata['registrar_iana_id'] ?? null, $metadata['signature_name'] ?? null,
+                            $metadata['signature_role'] ?? null, $metadata['signature_contact'] ?? null, $metadata['period_note'] ?? null]);
+                }
                 foreach (['pdf' => $pdf, 'csv' => $csv] as $format => $bytes) {
                     for ($offset = 0, $part = 0; $offset < strlen($bytes); $offset += self::PART_BYTES, $part++) {
                         $this->query('INSERT INTO report_archive_artifacts (archive_id, format, part, payload) VALUES (?, ?, ?, ?)',
@@ -98,7 +109,7 @@ final class ReportArchive extends Store
             }
             throw $error;
         }
-        return $issue;
+        return $issue + $metadata;
     }
 
     /** @return resource */
@@ -129,7 +140,7 @@ final class ReportArchive extends Store
 
     private function latest(string $tld, int $from, int $until): ?array
     {
-        return $this->row('SELECT * FROM report_archive WHERE tld = ? AND period_from = ? AND period_until = ?
-            ORDER BY version DESC LIMIT 1', [$tld, $from, $until]);
+        return $this->row(self::WITH_ANNOTATIONS . ' WHERE a.tld = ? AND a.period_from = ? AND a.period_until = ?
+            ORDER BY a.version DESC LIMIT 1', [$tld, $from, $until]);
     }
 }

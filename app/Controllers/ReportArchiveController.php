@@ -3,6 +3,8 @@
 namespace App\Controllers;
 
 use App\Lib\Input;
+use App\Lib\ReportMetadata;
+use App\Models\Accounts;
 use App\Models\ReportArchive;
 use InvalidArgumentException;
 use Nyholm\Psr7\Stream;
@@ -29,9 +31,11 @@ final class ReportArchiveController extends Controller
         try {
             [$from, $until] = ReportArchive::period($input['from'] ?? null, $input['through'] ?? null);
             $tld = Input::text($input['tld'] ?? null, 'TLD', 64);
-            $issue = (new ReportArchive(pdo()))->issue($tld, $from, $until, $this->issuer());
+            [$issuer, $metadata] = $this->author();
+            $metadata['period_note'] = Input::text($input['period_note'] ?? null, 'Period note', 500, false);
+            $issue = (new ReportArchive(pdo()))->issue($tld, $from, $until, $issuer, metadata: $metadata);
         } catch (InvalidArgumentException $error) {
-            return $this->listing($response->withStatus(422), 1, $error->getMessage());
+            return $this->listing($response->withStatus(422), 1, $error->getMessage(), $input);
         }
         return $this->redirect($response, $issue['id']);
     }
@@ -43,13 +47,15 @@ final class ReportArchiveController extends Controller
         if ($previous === null) {
             return $this->missing($response);
         }
+        $input = (array) $request->getParsedBody();
         try {
-            $input = (array) $request->getParsedBody();
             $reason = Input::text($input['reason'] ?? null, 'Correction reason', 500);
+            [$issuer, $metadata] = $this->author();
+            $metadata['period_note'] = Input::text($input['period_note'] ?? $previous['period_note'], 'Period note', 500, false);
             $issue = $store->issue($previous['tld'] === '' ? null : $previous['tld'], (int) $previous['period_from'], (int) $previous['period_until'],
-                $this->issuer(), $previous['id'], $reason);
+                $issuer, $previous['id'], $reason, $metadata);
         } catch (InvalidArgumentException $error) {
-            return $this->detail($response->withStatus(422), $previous, $error->getMessage());
+            return $this->detail($response->withStatus(422), $previous, $error->getMessage(), $input);
         }
         return $this->redirect($response, $issue['id']);
     }
@@ -71,25 +77,31 @@ final class ReportArchiveController extends Controller
             ->withBody(Stream::create($store->artifact($issue, $format)));
     }
 
-    private function listing(Response $response, int $page, ?string $error = null): Response
+    private function listing(Response $response, int $page, ?string $error = null, array $input = []): Response
     {
         return view($response, 'report-archive.twig', (new ReportArchive(pdo()))->page($page) + [
-            'error' => $error, 'from' => gmdate('Y-m-d', strtotime('first day of last month')),
-            'through' => gmdate('Y-m-d', strtotime('last day of last month')),
-        ]);
+            'error' => $error,
+        ] + self::draft($input, ['tld' => '', 'period_note' => '', 'from' => gmdate('Y-m-d', strtotime('first day of last month')),
+            'through' => gmdate('Y-m-d', strtotime('last day of last month'))]));
     }
 
-    private function detail(Response $response, array $issue, ?string $error = null): Response
+    private function detail(Response $response, array $issue, ?string $error = null, array $input = []): Response
     {
         return view($response, 'report-archive.twig', [
             'issue' => $issue, 'successor' => (new ReportArchive(pdo()))->successor($issue['id']), 'error' => $error,
-        ]);
+        ] + self::draft($input, ['period_note' => $issue['period_note'], 'reason' => '']));
     }
 
-    private function issuer(): string
+    private static function draft(array $input, array $defaults): array
+    {
+        return array_filter(array_intersect_key($input, $defaults), static fn($value) => is_string($value) && mb_check_encoding($value)) + $defaults;
+    }
+
+    private function author(): array
     {
         $user = $this->container->get('auth')->user();
-        return $user['username'] . ' (#' . $user['id'] . ')';
+        return [$user['username'] . ' (#' . $user['id'] . ')',
+            ReportMetadata::fromAccount((new Accounts(pdo()))->account((int) $user['id']) ?? [])];
     }
 
     private function missing(Response $response): Response
