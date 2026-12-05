@@ -34,12 +34,29 @@ final class StatisticsController extends Controller
         $report = $store->report($from, $until, $tld);
         $stream = fopen('php://temp', 'w+b');
         $write = static fn(array $data) => fputcsv($stream, array_pad($data, 9, ''), ',', '"', '');
+        $coverage = $report['coverage'];
         $write(['Section','Metric / case','Value / domain','Category','Priority','Current status','Source','Discovered UTC','Current assessment']);
         foreach (['From (UTC)' => $start, 'Through (UTC)' => $end, 'TLD' => ($tld ?: 'All'), 'Cases discovered' => $report['cases'],
             'Unique domains attached' => $report['domains'], 'Actions recorded' => $report['actionCount'],
-            'Monitoring runs' => $report['coverage']['runs'], 'Domain checks' => $report['coverage']['reviewed'] ?? 'No run data',
-            'Failed checks' => $report['coverage']['failed'] ?? 'No run data'] as $label => $value) {
+            'Monitoring runs' => $coverage['runs'], 'Legacy runs with aggregate counts only' => $coverage['legacy_runs'],
+            'Unique inventory names' => $coverage['inventory'] ?? 'No domain-level run data',
+            'Unique domains checked' => $coverage['unique_checked'] ?? 'No domain-level run data',
+            'Successful checks' => $coverage['reviewed'] ?? 'No run data', 'Failed checks' => $coverage['failed'] ?? 'No run data',
+            'Skipped checks' => $coverage['skipped'] ?? 'No domain-level run data'] as $label => $value) {
             $write(['Summary', $label, $value]);
+        }
+        if ($coverage['by_tld']) {
+            $write(['TLD coverage', 'TLD', 'Inventory names', 'Unique checked', 'Check attempts', 'Failed', 'Skipped', 'Unchecked names', 'Elapsed UTC days without checks']);
+            foreach ($coverage['by_tld'] as $suffix => $row) {
+                $write(['TLD coverage', '.' . $suffix, $row['inventory'], $row['unique_checked'], $row['reviewed'] + $row['failed'],
+                    $row['failed'], $row['skipped'], $row['unreviewed'], $row['days_without_checks']]);
+            }
+        }
+        foreach ($coverage['feeds'] as $feed => $counts) {
+            $write(['Feed coverage', $feed, 'Successful', $counts['reviewed'], 'Failed', $counts['failed'], 'Skipped', $counts['skipped']]);
+        }
+        foreach ($coverage['methodology'] as $category => $method) {
+            $write(['Methodology', $category, $method]);
         }
         foreach (['categories' => Catalog::CATEGORIES, 'statuses' => Catalog::STATUSES, 'origins' => Catalog::SOURCES, 'runCounts' => []] as $section => $labels) {
             foreach ($report[$section] as $row) {

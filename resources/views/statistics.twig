@@ -20,7 +20,7 @@
   {label:'Cases discovered',value:cases,icon:'cases',color:'teal',hint:'Manual and monitoring intake'},
   {label:'Unique domains',value:domains,icon:'globe',color:'blue',hint:'Domains attached to cases'},
   {label:'Actions recorded',value:actionCount,icon:'shield',color:'orange',hint:'By action date'},
-  {label:'Domain checks',value:coverage.reviewed,icon:'signal',color:'teal',hint:coverage.runs ? (coverage.runs ~ ' runs · ' ~ coverage.failed ~ ' failed checks') : 'No monitoring runs in this range'}
+  {label:'Unique domains checked',value:coverage.unique_checked,icon:'signal',color:'teal',hint:coverage.inventory is not null ? (coverage.inventory|number_format ~ ' unique names in scope') : 'No domain-level run data'}
 ] %}
 <div class="col-6 col-lg-3"><div class="card h-100 metric-card"><div class="card-body">
   <div class="d-flex justify-content-between gap-2"><span class="text-secondary fw-medium">{{ metric.label }}</span><span class="metric-icon bg-{{ metric.color }}-lt">{{ i.icon(metric.icon) }}</span></div>
@@ -28,6 +28,36 @@
 </div></div></div>
 {% endfor %}
 </div>
+<section class="card mb-4">
+  <div class="card-header section-heading"><div><h2 class="card-title">Monitoring coverage</h2><div class="small text-secondary mt-1">By TLD · Runs finished in the UTC period</div></div></div>
+  {% if coverage.by_tld %}
+  <div class="table-responsive"><table class="table table-vcenter card-table">
+    <thead><tr><th>TLD</th><th class="text-end">Inventory in period</th><th class="text-end">Unique checked</th><th class="text-end">Check attempts</th><th class="text-end">Failed</th><th class="text-end">Skipped</th><th class="text-end">Unchecked names</th><th class="text-end">Days without checks</th></tr></thead>
+    <tbody>
+      {% for suffix, row in coverage.by_tld %}
+      <tr><th scope="row">.{{ suffix }}</th><td class="text-end">{{ row.inventory|number_format }}</td><td class="text-end">{{ row.unique_checked|number_format }}</td><td class="text-end">{{ (row.reviewed + row.failed)|number_format }}</td><td class="text-end">{{ row.failed|number_format }}</td><td class="text-end">{{ row.skipped|number_format }}</td><td class="text-end">{{ row.unreviewed|number_format }}</td><td class="text-end">{{ row.days_without_checks|number_format }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table></div>
+  {% endif %}
+  <div class="card-body">
+    {% if not coverage.by_tld %}<p class="text-secondary">No domain-level run data for this scope and date range.</p>{% endif %}
+    {% if coverage.legacy_runs %}<p class="text-secondary">Scope totals include {{ coverage.legacy_runs|number_format }} run{{ coverage.legacy_runs == 1 ? '' : 's' }} with aggregate counts only. Across all runs in scope, {{ coverage.reviewed|number_format }} checks succeeded and {{ coverage.failed|number_format }} failed.</p>{% endif %}
+    <p class="small text-secondary">Inventory and checked names are deduplicated across the period. Attempts include repeated checks and list comparisons. Skipped checks were unattempted or unfinished. Daily gaps cover elapsed UTC days with zero successful checks.</p>
+    <details><summary class="text-primary fw-medium">Feeds and methodology</summary>
+      {% if coverage.feeds %}
+      <div class="table-responsive mt-3"><table class="table table-sm">
+        <thead><tr><th>Feed checked in this scope</th><th class="text-end">Successful</th><th class="text-end">Failed</th><th class="text-end">Skipped</th></tr></thead>
+        <tbody>{% for name, feed in coverage.feeds %}<tr><th scope="row">{{ name }}</th><td class="text-end">{{ feed.reviewed|number_format }}</td><td class="text-end">{{ feed.failed|number_format }}</td><td class="text-end">{{ feed.skipped|number_format }}</td></tr>{% endfor %}</tbody>
+      </table></div>
+      {% endif %}
+      <dl class="pair-list mt-3">
+        {% for category, method in coverage.methodology %}<dt>{{ category }}</dt><dd>{{ method }}</dd>{% endfor %}
+      </dl>
+      <p class="small text-secondary mt-3 mb-0">The methods listed are available options. Feed results depend on the sources actually enabled and run.</p>
+    </details>
+  </div>
+</section>
 <div class="row row-cards">
   <div class="col-lg-8">
     <section class="card h-100">

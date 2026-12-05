@@ -58,7 +58,7 @@ final class ReportPdf
 
         $this->newPage();
         $this->line('DNS abuse report', 28, true, $this->ink);
-        $this->line('Specification 11(3)(b)  /  Security threat reporting', 11, true, $this->teal);
+        $this->line('Specification 11(3)(b)  /  DNS abuse monitoring', 11, true, $this->teal);
         $this->y += 2;
         $this->line($scope, 11, true);
         $this->line(implode('  /  ', $filters), 10);
@@ -74,7 +74,7 @@ final class ReportPdf
             'Cases' => count($report['cases']),
             'Unique domains' => $report['domainCount'],
             'Actions recorded' => $report['actionCount'],
-            'Domain checks' => $coverage['reviewed'] ?? null,
+            'Unique checked' => $coverage['unique_checked'] ?? null,
         ]);
         $this->line('Current status: ' . self::counts($report['statuses'], Catalog::STATUSES), 10, true);
         if ($report['categories']) {
@@ -89,11 +89,8 @@ final class ReportPdf
         }
         if ($coverage === null) {
             $this->line('Coverage is available on period reports covering the entire workspace or TLD.', 9, false, $this->muted);
-        } elseif (!$coverage['runs']) {
-            $this->line('No completed monitoring runs with coverage data were recorded for this period.', 9, false, $this->muted);
         } else {
-            $this->line(number_format($coverage['runs']) . ' monitoring runs; ' . number_format($coverage['failed'])
-                . ' failed checks. Domain checks may count a domain more than once.', 9, false, $this->muted);
+            $this->coverageSection($coverage);
         }
         $this->line($until === null
             ? 'Status and assessment are current. Actions and feed sightings include the case history.'
@@ -110,6 +107,39 @@ final class ReportPdf
             $this->caseRecord($case);
         }
         return $this->document->output();
+    }
+
+    private function coverageSection(array $coverage): void
+    {
+        $this->y += 4;
+        $this->space(24);
+        $this->line('Monitoring coverage', 14, true, $this->teal);
+        if (!$coverage['by_tld']) {
+            $this->line('No domain-level run data for this scope and date range.', 9, false, $this->muted);
+        }
+        if ($coverage['legacy_runs']) {
+            $this->line('Aggregate-only runs in scope (' . number_format($coverage['legacy_runs'])
+                . '). Across all runs, ' . number_format($coverage['reviewed']) . ' checks succeeded and '
+                . number_format($coverage['failed']) . ' failed.', 9);
+        }
+        foreach ($coverage['by_tld'] as $suffix => $row) {
+            $this->line('.' . $suffix . ' / ' . number_format($row['unique_checked']) . ' of ' . number_format($row['inventory'])
+                . ' unique names checked (' . number_format($row['unreviewed']) . ' unchecked)', 10, true);
+            $this->line(number_format($row['reviewed'] + $row['failed']) . ' attempts / '
+                . number_format($row['failed']) . ' failed / ' . number_format($row['skipped']) . ' skipped / '
+                . number_format($row['days_without_checks']) . ' elapsed UTC days without a successful check', 9);
+        }
+        foreach ($coverage['feeds'] as $name => $counts) {
+            $this->line($name . ' / ' . number_format($counts['reviewed']) . ' successful / '
+                . number_format($counts['failed']) . ' failed / ' . number_format($counts['skipped']) . ' skipped', 9);
+        }
+        $this->line('Attempts may repeat a name across feeds or runs. Inventory and checked names are deduplicated for the period.', 9, false, $this->muted);
+        $this->y += 2;
+        $this->line('Available methods by abuse category', 11, true);
+        foreach ($coverage['methodology'] as $category => $method) {
+            $this->line($category . ' / ' . $method, 9);
+        }
+        $this->y += 2;
     }
 
     private function caseRecord(array $case): void

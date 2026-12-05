@@ -7,6 +7,7 @@ if (PHP_SAPI !== 'cli') {
 
 use App\Lib\DomainEvidence;
 use App\Models\CaseStore;
+use App\Models\Coverage;
 use App\Models\Monitoring;
 use App\Monitoring\FeedRegistry;
 use App\Monitoring\Monitor;
@@ -37,8 +38,8 @@ try {
         exit(0);
     }
     $revision = (int) $settings['revision'];
-    $scope = $inventory->inventoryScope($revision);
-    if ($scope === null) {
+    $inventoryCoverage = (new Coverage($pdo))->inventory($revision);
+    if ($inventoryCoverage === null) {
         fwrite(STDOUT, "No active domains are available to check.\n");
         exit(0);
     }
@@ -57,7 +58,7 @@ try {
     $monitor = new Monitor($inventory, new CaseStore($pdo, new DomainEvidence()), $concurrency);
     $success = true;
     foreach ($ready as $key => $feed) {
-        $success = $monitor->run($key, $feed, $revision, $scope) && $success;
+        $success = $monitor->run($key, $feed, $revision, $inventoryCoverage->scope(), clone $inventoryCoverage) && $success;
     }
     exit($success ? 0 : 1);
 } catch (Throwable $error) {
