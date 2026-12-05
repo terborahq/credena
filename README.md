@@ -119,6 +119,12 @@ To enable the Spamhaus DBL module, obtain a DQS subscription with DBL access tha
 
 Credena opens cases for the DBL phishing, malware and botnet codes, including those for abused legitimate domains. Generic spam, low-reputation and redirector listings count as completed lookups. The feed records the matched domain and return codes. [See the Spamhaus DBL return codes](https://www.spamhaus.org/blocklists/domain-blocklist/).
 
+### URLAbuse Domain Blocklist
+
+Set `URLABUSE_DBL_ENABLED=true` in `.env` to check each domain in your active inventory against the [URLAbuse public HTTPS lookup](https://dbl.urlabuse.com/). The lookup requires no username or password. Each match opens an **Other security threat** case and preserves the reported target when available. The API reports domain listings, so sightings use the domain as evidence. An explicit negative result can clear a previous sighting.
+
+Review the [URLAbuse terms](https://urlabuse.com/terms.html) before enabling the feed. URLAbuse requires NetSSR membership for commercial use covered by its new licence from 1 January 2027.
+
 ### Downloaded feeds
 
 Enable the PHP cURL extension in the CLI used by the monitor. The worker downloads the feeds over HTTPS, caches validated feed data under `var/feeds/`, and checks the exact URL hostname or its closest monitored parent. Cases retain the reported URL and the snapshot's download time. A failed refresh keeps the previous snapshot on disk and records a failed run. It retries at the next refresh interval.
@@ -171,7 +177,7 @@ The CLI worker loads `bootstrap/database.php` and uses the same `App\Models\Case
 
 - Each feed run has a unique `run_key`, start and finish times in Unix seconds, status, and counts of reviewed and failed domain checks. Runs against a single-TLD inventory use its ASCII TLD for the Statistics filter. Multi-TLD inventories use the workspace scope and contribute to unfiltered coverage.
 - The worker uses `CaseStore::recordMonitoring()` to group cases by feed, domain and category. The reported URL distinguishes individual sightings within a case when the feed supplies one. Repeated matches advance last seen and link to the latest positive monitoring run. Credena retains the source reference and attempts an initial evidence capture for any case domain without a snapshot.
-- SURBL MW and Spamhaus DBL record the time a newer successful check first finds a previous listing absent. The event identifies the clearing run on the timeline. A later match renews the sighting. Failed checks leave sightings untouched, downloaded feeds leave delisting to an analyst, and case status still follows the case workflow.
+- SURBL MW, Spamhaus DBL and URLAbuse DBL record the time a newer successful check first finds a previous listing absent. The event identifies the clearing run on the timeline. A later match renews the sighting. Failed checks leave sightings untouched, downloaded feeds leave delisting to an analyst, and case status still follows the case workflow.
 - Snapshots store available DNS records, IP details, domain statuses and registration events as JSON arrays. Each snapshot has its own capture time. RDAP registration events retain their supplied action and date. Keep run records and evidence alongside the PDF and CSV reports you export for retention.
 
 ## License
