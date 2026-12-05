@@ -162,6 +162,20 @@ The Reports tab exports PDFs for an inclusive UTC period or the current open and
 
 Install `fonts-dejavu-core` to embed DejaVu Sans and preserve supported Unicode characters in PDF output. The installer includes it for new VPS deployments.
 
+### Audit archive
+
+After running the [database upgrade](#upgrade-an-existing-installation), open **Reports → Audit archive**. An administrator can issue both a PDF and CSV for one TLD and an inclusive UTC date range, including a period with zero findings. Approved workspace users can download the saved files. Issuing the same TLD and dates opens the latest archived version. To replace figures or assessments for that period, open its latest version and issue a correction with a reason. Credena saves the correction as a new version linked to its predecessor.
+
+The archive stores the issued files and their SHA-256 checksums in the database. Each version keeps the figures, case status and assessment captured when it was issued. The CSV ties findings to case references, sighting IDs, recorded monitoring runs and action IDs. It also lists runs that finished in the selected TLD and period where coverage records identify that scope. A unique finding groups discoveries and sightings by domain and abuse category. Sighting records and positive feed-run observations have separate counts. A case with only a follow-up action in the period appears in the action history.
+
+Exact feed-run observation history starts after the migration. Older sightings can supply their stored first and latest dates and the latest known run when available. Back up the database to retain issued versions and their artifacts.
+
+The application user can also issue a period from CLI. Supply the TLD and inclusive UTC dates.
+
+```sh
+php bin/archive-report.php example 2026-11-01 2026-11-30
+```
+
 ## Cases and evidence
 
 1. Open a case with one or more domain names, a category, a priority and an optional note, discovery time and assignee. Credena normalizes internationalized domains to their ASCII DNS form.

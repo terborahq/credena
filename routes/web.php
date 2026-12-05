@@ -8,6 +8,7 @@ use App\Controllers\FeedsController;
 use App\Controllers\HomeController;
 use App\Controllers\MonitoringController;
 use App\Controllers\ProfileController;
+use App\Controllers\ReportArchiveController;
 use App\Controllers\ReportsController;
 use App\Controllers\ShareController;
 use App\Controllers\StatisticsController;
@@ -41,6 +42,9 @@ $app->group('', function ($routes) {
     $routes->post('/cases/{reference:CR-[A-F0-9]{12}}/domains/{domain:[0-9]+}/{operation:[a-z-]+}', EvidenceController::class . ':change')->setName('domain.change');
     $routes->get('/reports', ReportsController::class . ':index')->setName('reports');
     $routes->post('/reports/pdf', ReportsController::class . ':download')->setName('reports.pdf');
+    $routes->get('/reports/archive', ReportArchiveController::class . ':index')->setName('reports.archive');
+    $routes->get('/reports/archive/{id:[a-f0-9]{32}}', ReportArchiveController::class . ':show')->setName('reports.archive.show');
+    $routes->get('/reports/archive/{id:[a-f0-9]{32}}/{format:pdf|csv}', ReportArchiveController::class . ':download')->setName('reports.archive.download');
     $routes->get('/statistics', StatisticsController::class . ':index')->setName('statistics');
     $routes->get('/statistics/report.csv', StatisticsController::class . ':export')->setName('statistics.export');
     $routes->get('/profile', ProfileController::class . ':index')->setName('profile');
@@ -54,6 +58,8 @@ $app->group('', function ($routes) {
 })->add(new PanelAccess($container));
 
 $app->group('', function ($routes) {
+    $routes->post('/reports/archive', ReportArchiveController::class . ':issue')->setName('reports.archive.issue');
+    $routes->post('/reports/archive/{id:[a-f0-9]{32}}/correct', ReportArchiveController::class . ':correct')->setName('reports.archive.correct');
     $routes->post('/settings/source', MonitoringController::class . ':save')->setName('settings.source');
     $routes->post('/settings/domains/import', MonitoringController::class . ':import')->setName('settings.import');
     $routes->get('/users', UsersController::class . ':index')->setName('users');
