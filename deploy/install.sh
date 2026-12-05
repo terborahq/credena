@@ -401,6 +401,8 @@ main() (
   fi
   # shellcheck source=deploy/cron.sh
   source "$source_dir/deploy/cron.sh"
+  # shellcheck source=deploy/php-extensions.sh
+  source "$source_dir/deploy/php-extensions.sh"
   exec 9>/run/lock/credena-install.lock
   flock -n 9 || fail 'Another Credena installer is running.'
   [[ ! -e $APP_DIR && ! -L $APP_DIR && ! -e $FPM_SOCKET ]] || fail "An installation already exists at $APP_DIR or $FPM_SOCKET."
@@ -502,10 +504,11 @@ main() (
   fi
   [[ -x $fpm_binary && -d $(dirname -- "$pool_file") ]] || fail "The standard PHP-FPM layout for PHP $php_version is required."
   [[ $php_version =~ ^8\.([4-9]|[1-9][0-9]+)$ ]] || fail 'Credena requires PHP 8.4 or later in the PHP 8 series.'
-  php_has "$php_cli" intl mbstring openssl xmlwriter zlib pdo "pdo_$database" ||
+  ensure_native_php_extensions "$php_version" "$php_cli" "$fpm_binary" /etc/php
+  php_has "$php_cli" intl openssl xmlwriter zlib pdo "pdo_$database" ||
     fail "Enable the Credena PHP extensions for $php_version in both CLI and FPM. See deploy/README.md."
   fpm_modules=$("$fpm_binary" -m)
-  for extension in intl mbstring openssl xmlwriter zlib "pdo_$database"; do
+  for extension in intl openssl xmlwriter zlib "pdo_$database"; do
     if ! grep -Fxiq -- "$extension" <<< "$fpm_modules"; then
       fail "Enable $extension in PHP-FPM $php_version before installing."
     fi

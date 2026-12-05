@@ -40,7 +40,7 @@
         <fieldset data-except-actions="referral_followup">
           <label class="form-label" for="domain_id">Applies to</label><select class="form-select" name="domain_id" id="domain_id"><option value="">Entire case</option>{% for domain in domains %}<option value="{{ domain.id }}" {{ actionInput.domain_id == domain.id ? 'selected' }}>{{ domain.domain }}</option>{% endfor %}</select>
         </fieldset>
-        <div><label class="form-label" for="occurred_at">Action time (UTC)</label><input class="form-control" id="occurred_at" name="occurred_at" type="datetime-local" value="{{ actionInput.occurred_at }}"><div class="form-hint">Defaults to the current time.</div></div>
+        <div><label class="form-label" for="occurred_at">Action time (UTC)</label><input class="form-control" id="occurred_at" name="occurred_at" type="datetime-local" step="1" value="{{ actionInput.occurred_at }}"><div class="form-hint">Defaults to the current time.</div></div>
         <fieldset data-for-actions="review_evidence"><div class="d-grid gap-3">
           {{ f.select('evidence_status','Evidence assessment',caseAction.evidence,actionInput.evidence_status,'Choose an assessment') }}
           <div id="actionable-time"><label class="form-label" for="actionable_at">Actionable evidence since (UTC)</label><input class="form-control" id="actionable_at" name="actionable_at" type="datetime-local" value="{{ actionInput.actionable_at }}"><div class="form-hint">Defaults to the review time when the evidence is actionable.</div></div>

@@ -30,7 +30,6 @@
         <dl class="pair-list">
           <dt>Reporter email</dt><dd class="text-break">{{ publicReport.reporter_email }}</dd>
           <dt>Operator</dt><dd>{{ publicReport.operator_name }}</dd>
-          <dt>Submitted</dt><dd>{{ publicReport.submitted_at|date('Y-m-d H:i:s', 'UTC') }} UTC</dd>
           <dt>Reported domains</dt><dd class="text-break">{{ publicReport.reported_domains|join(', ') }}</dd>
           <dt>Reported category</dt><dd>{{ catalog.categories[publicReport.reported_category] }}</dd>
         </dl>
@@ -41,6 +40,20 @@
     <section class="card">
       <div class="card-header section-heading"><h2 class="card-title">Report history</h2></div>
       <div class="card-body"><dl class="pair-list">
+        {% if submittedAt is not null %}<dt>Submitted</dt><dd><time datetime="{{ submittedAt|date('c','UTC') }}">{{ submittedAt|date('Y-m-d H:i:s','UTC') }} UTC</time></dd>{% endif %}
+        {% if authorityReview %}
+          {% set deadline = authorityReview.received_at + 86400 %}
+          {% set reviewed = authorityReview.reviewed_at %}
+          <dt>24-hour review deadline</dt><dd>
+            <time datetime="{{ deadline|date('c','UTC') }}">{{ deadline|date('Y-m-d H:i:s','UTC') }} UTC</time>
+            {% if reviewed is not null %}
+              <span class="badge {{ reviewed > deadline ? 'bg-red-lt' : 'bg-green-lt' }} ms-1">{{ reviewed > deadline ? 'Reviewed late' : 'Reviewed on time' }}</span>
+            {% else %}
+              <span class="badge {{ now >= deadline ? 'bg-red-lt' : 'bg-blue-lt' }} ms-1" data-review-deadline="{{ deadline }}" data-server-now="{{ now }}">{{ now >= deadline ? 'Overdue by ' ~ duration(now - deadline) : 'Due in ' ~ duration(deadline - now) }}</span>
+            {% endif %}
+          </dd>
+          {% if reviewed is not null %}<dt>Review logged</dt><dd>{{ reviewed|date('Y-m-d H:i:s','UTC') }} UTC</dd>{% endif %}
+        {% endif %}
         <dt>Discovered</dt><dd>{{ case.discovered_at|date('M j, Y H:i','UTC') }} UTC</dd>
         <dt>Opened</dt><dd>{{ case.created_at|date('M j, Y H:i','UTC') }} UTC</dd>
         <dt>Reported by</dt><dd>{{ case.reporter|default(catalog.sources[case.intake_source]) }}</dd>
@@ -61,6 +74,14 @@
           <div class="col-sm-6">{{ f.assignee(users,case.assigned_to,case.assignee) }}</div>
           <div class="col-12"><label class="form-label" for="note">Internal case note</label><textarea class="form-control" id="note" name="note" rows="4" maxlength="5000">{{ case.note }}</textarea></div>
           <div class="col-12"><label class="form-label" for="shared_summary">Shared summary</label><textarea class="form-control" id="shared_summary" name="shared_summary" rows="3" maxlength="5000">{{ case.shared_summary }}</textarea><div class="form-hint">Visible to recipients of every active share link for this case.</div></div>
+          <div class="col-12">
+            <input type="hidden" name="authority_review" value="0">
+            <label class="form-check mb-1"><input class="form-check-input" id="authority-review" type="checkbox" name="authority_review" value="1" {{ authorityReview ? 'checked' }}><span class="form-check-label">Track 24-hour authority review</span></label>
+            <div class="form-hint">For qualifying reports from authorities. Log a completed evidence review on the Threat timeline to stop the countdown.</div>
+            {% if case.intake_source != 'public' %}
+              <div class="mt-2" id="authority-received"><label class="form-label" for="authority-received-at">Report received (UTC)</label><input class="form-control" id="authority-received-at" name="authority_received_at" type="datetime-local" step="1" value="{{ authorityReceivedAt|date('Y-m-d\\TH:i:s','UTC') }}"></div>
+            {% endif %}
+          </div>
         </div>
       </div>
       <div class="card-footer text-end"><button class="btn btn-primary">Save case</button></div>

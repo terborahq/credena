@@ -139,6 +139,8 @@ main() (
   fi
   # shellcheck source=deploy/cron.sh
   source "$source_dir/deploy/cron.sh"
+  # shellcheck source=deploy/php-extensions.sh
+  source "$source_dir/deploy/php-extensions.sh"
   exec 9>"$INSTALL_LOCK"
   flock -n 9 || fail 'A Credena installation or upgrade is already running.'
 
@@ -166,6 +168,7 @@ main() (
     fail "The installed PHP $php_version CLI or active FPM service is missing."
   fi
   composer=$(command -v composer) || fail 'Composer is required.'
+  ensure_native_php_extensions "$php_version" "$php_cli" "$PHP_FPM_BIN/php-fpm$php_version" "$PHP_CONFIG"
 
   phase='staging the updated application'
   trap cleanup_upgrade EXIT

@@ -92,6 +92,14 @@ final class CaseStore extends Store
         return $this->rows('SELECT * FROM case_domains WHERE case_id = ? ORDER BY domain, id', [$caseId]);
     }
 
+    public function authorityReview(int $caseId): ?array
+    {
+        return $this->row("SELECT r.received_at, MIN(e.occurred_at) AS reviewed_at FROM case_authority_reviews r
+            LEFT JOIN case_events e ON e.case_id = r.case_id AND e.event_type = 'action' AND e.outcome = 'completed'
+                AND e.action_type IN ('review_evidence', 'investigate') AND e.occurred_at BETWEEN r.received_at AND ?
+            WHERE r.case_id = ? GROUP BY r.received_at", [time(), $caseId]);
+    }
+
     public function timeline(int $caseId, int $page = 1): array
     {
         $offset = ($page - 1) * 51;
@@ -325,6 +333,18 @@ final class CaseStore extends Store
             }
             if ($current['shared_summary'] !== $data['shared_summary']) {
                 $changes[] = 'Shared summary updated.';
+            }
+            if (array_key_exists('authority_received_at', $data)) {
+                $received = $data['authority_received_at'];
+                $previous = $this->row('SELECT received_at FROM case_authority_reviews WHERE case_id = ?', [$caseId]);
+                if ($received !== ($previous === null ? null : (int) $previous['received_at'])) {
+                    $this->query('DELETE FROM case_authority_reviews WHERE case_id = ?', [$caseId]);
+                    if ($received !== null) {
+                        $this->query('INSERT INTO case_authority_reviews (case_id, received_at) VALUES (?, ?)', [$caseId, $received]);
+                    }
+                    $changes[] = $received === null ? 'Authority review tracking disabled.'
+                        : 'Authority review tracked from ' . gmdate('Y-m-d H:i:s', $received) . ' UTC.';
+                }
             }
             if ($changes === []) {
                 return;

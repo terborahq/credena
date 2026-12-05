@@ -12,7 +12,7 @@ sudo bash -o pipefail -c 'curl -fsSL https://raw.githubusercontent.com/terborahq
 
 ### Manual setup
 
-**Requirements:** PHP 8.4 or newer in the PHP 8 series, Composer 2, PHP extensions `intl`, `mbstring`, `openssl`, `xmlwriter`, `zlib`, and the PDO extension for your database. Credena ships with schemas for SQLite, MySQL/MariaDB and PostgreSQL. For MySQL/MariaDB or PostgreSQL, create an empty database and grant the application database user permission to install its schema.
+**Requirements:** PHP 8.4 or newer in the PHP 8 series, Composer 2, PHP extensions `ctype`, `intl`, `mbstring`, `openssl`, `xmlwriter`, `zlib`, and the PDO extension for your database. Credena ships with schemas for SQLite, MySQL/MariaDB and PostgreSQL. For MySQL/MariaDB or PostgreSQL, create an empty database and grant the application database user permission to install its schema.
 
 ```sh
 composer install --no-dev --optimize-autoloader
