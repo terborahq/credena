@@ -5,6 +5,7 @@ if (PHP_SAPI !== 'cli') {
     exit(1);
 }
 
+use App\Lib\DomainEvidence;
 use App\Models\CaseStore;
 use App\Models\Monitoring;
 use App\Monitoring\FeedRegistry;
@@ -52,7 +53,7 @@ try {
 
     // Only feed I/O uses coroutines. PDO stays with the single writer.
     Coroutine::set(['hook_flags' => 0]);
-    $monitor = new Monitor($inventory, new CaseStore($pdo), $concurrency);
+    $monitor = new Monitor($inventory, new CaseStore($pdo, new DomainEvidence()), $concurrency);
     $success = true;
     foreach ($ready as $key => $feed) {
         $success = $monitor->run($key, $feed, $revision) && $success;

@@ -2,8 +2,11 @@
 
 namespace App\Models;
 
+use App\Lib\DomainEvidence;
 use App\Monitoring\Sighting;
 use InvalidArgumentException;
+use PDO;
+use PDOException;
 
 final class CaseStore extends Store
 {
@@ -11,6 +14,11 @@ final class CaseStore extends Store
         (SELECT MIN(d.domain) FROM case_domains d WHERE d.case_id = c.id) AS first_domain,
         (SELECT COUNT(*) FROM case_domains d WHERE d.case_id = c.id) AS domain_count
         FROM abuse_cases c LEFT JOIN users owner ON owner.id = c.assigned_to';
+
+    public function __construct(PDO $pdo, private ?DomainEvidence $collector = null)
+    {
+        parent::__construct($pdo);
+    }
 
     public function queue(array $filters, int $userId, int $page): array
     {
@@ -132,8 +140,8 @@ final class CaseStore extends Store
             throw new InvalidArgumentException('A monitoring case requires a stable intake key.');
         }
         try {
-            return $this->transaction(fn() => $this->insertCase($case, $domains, $actor, $source, $intakeKey)['reference']);
-        } catch (\PDOException $error) {
+            $created = $this->transaction(fn() => $this->insertCase($case, $domains, $actor, $source, $intakeKey));
+        } catch (PDOException $error) {
             if ($intakeKey !== null && str_starts_with($error->getCode(), '23')) {
                 $existing = $this->row('SELECT reference FROM abuse_cases WHERE intake_key = ?', [$intakeKey]);
                 if ($existing) {
@@ -142,6 +150,10 @@ final class CaseStore extends Store
             }
             throw $error;
         }
+        if ($source === 'manual') {
+            $this->captureEvidence($created['id'], $domains);
+        }
+        return $created['reference'];
     }
 
     public function recordMonitoring(int $runId, int $revision, string $feedKey, string $feedName, string $reference,
@@ -149,7 +161,7 @@ final class CaseStore extends Store
     {
         $caseKey = 'feed:' . hash('sha256', "$feedKey\0$domain\0" . $sighting->category);
         $observationKey = hash('sha256', $caseKey . "\0" . ($sighting->url ?? ''));
-        return $this->transaction(function () use ($runId, $revision, $feedName, $reference, $domain, $sighting, $seenAt, $caseKey, $observationKey) {
+        $caseId = $this->transaction(function () use ($runId, $revision, $feedName, $reference, $domain, $sighting, $seenAt, $caseKey, $observationKey) {
             // A CSV import or source change cannot interleave with a case from that inventory.
             $this->query('UPDATE monitoring_settings SET revision = revision WHERE id = 1 AND revision = ?', [$revision]);
             $activeRevision = $this->query('SELECT revision FROM monitoring_settings WHERE id = 1')->fetchColumn();
@@ -179,7 +191,7 @@ final class CaseStore extends Store
                 $this->query('INSERT INTO monitoring_evidence (observation_key, detection_id, observed_url) VALUES (?, ?, ?)',
                     [$observationKey, $detectionId, $sighting->url]);
                 $this->touch($caseId);
-                return true;
+                return $caseId;
             }
             if ($seenAt > $existing['last_seen_at']) {
                 $renewed = $existing['cleared_at'] !== null && $existing['cleared_at'] <= $seenAt;
@@ -190,8 +202,13 @@ final class CaseStore extends Store
                     $this->touch($caseId);
                 }
             }
-            return true;
+            return $caseId;
         });
+        if ($caseId === false) {
+            return false;
+        }
+        $this->captureEvidence($caseId, [$domain]);
+        return true;
     }
 
     public function updateCase(int $caseId, int $actor, array $data): void
@@ -262,13 +279,7 @@ final class CaseStore extends Store
     {
         $this->write($caseId, function () use ($caseId, $domainId, $actor, $values) {
             $this->requireDomain($caseId, $domainId);
-            $fields = array_intersect_key($values, array_flip([
-                'captured_at', 'registrar', 'contact_email', 'hosting_provider', 'dns_records', 'ip_details',
-                'domain_statuses', 'registration_dates', 'registration_source',
-            ]));
-            $this->insert('domain_snapshots', ['case_domain_id' => $domainId, 'captured_by' => $actor] + $fields);
-            $this->event($caseId, 'snapshot', 'Saved DNS, registration or infrastructure evidence.', $actor, $domainId,
-                $values['captured_at']);
+            $this->insertSnapshot($caseId, $domainId, $actor, $values);
         });
     }
 
@@ -393,6 +404,47 @@ final class CaseStore extends Store
         }
         $this->event($id, 'discovered', Catalog::SOURCES[$source], $actor, occurredAt: $case['discovered_at'] ?? $now);
         return compact('id', 'reference');
+    }
+
+    private function captureEvidence(int $caseId, array $domains): void
+    {
+        if ($this->collector === null) {
+            return;
+        }
+        $in = implode(',', array_fill(0, count($domains), '?'));
+        try {
+            $rows = $this->rows("SELECT d.id, d.domain FROM case_domains d WHERE d.case_id = ? AND d.domain IN ($in)
+                AND NOT EXISTS (SELECT 1 FROM domain_snapshots s WHERE s.case_domain_id = d.id)", [$caseId, ...$domains]);
+            if (!$rows) {
+                return;
+            }
+            // Lookups run after intake commits and before taking a case write lock.
+            $snapshots = $this->collector->capture(array_column($rows, 'domain'));
+            if (!$snapshots) {
+                return;
+            }
+            $this->write($caseId, function () use ($caseId, $rows, $snapshots) {
+                foreach ($rows as $row) {
+                    if (isset($snapshots[$row['domain']])
+                        && !$this->row('SELECT id FROM domain_snapshots WHERE case_domain_id = ? LIMIT 1', [$row['id']])) {
+                        $this->insertSnapshot($caseId, (int) $row['id'], null, $snapshots[$row['domain']]);
+                    }
+                }
+            });
+        } catch (PDOException) {
+            error_log('Credena could not save an automatic evidence snapshot for case ' . $caseId . '.');
+        }
+    }
+
+    private function insertSnapshot(int $caseId, int $domainId, ?int $actor, array $values): void
+    {
+        $fields = array_intersect_key($values, array_flip([
+            'captured_at', 'registrar', 'contact_email', 'hosting_provider', 'dns_records', 'ip_details',
+            'domain_statuses', 'registration_dates', 'registration_source',
+        ]));
+        $this->insert('domain_snapshots', ['case_domain_id' => $domainId, 'captured_by' => $actor] + $fields);
+        $this->event($caseId, 'snapshot', 'Saved DNS, registration or infrastructure evidence.', $actor, $domainId,
+            $values['captured_at']);
     }
 
     private function insertDetection(int $caseId, int $domainId, ?int $actor, array $values, ?string $detail = null): int
