@@ -102,7 +102,7 @@ $app->add(function (ServerRequestInterface $request, RequestHandlerInterface $ha
 $app->addBodyParsingMiddleware();
 $app->addRoutingMiddleware();
 $errors = $app->addErrorMiddleware(false, true, false);
-$errors->setErrorHandler(Slim\Exception\HttpNotFoundException::class, static fn() =>
+$errors->setErrorHandler(Slim\Exception\HttpNotFoundException::class, fn() =>
     new Nyholm\Psr7\Response(404, ['Content-Type' => 'text/plain; charset=utf-8'], 'Page not found.'));
 $app->add(function (ServerRequestInterface $request, RequestHandlerInterface $handler) {
     return $handler->handle($request)
