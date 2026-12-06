@@ -25,8 +25,10 @@
         {% elseif settings.source %}{{ sources[settings.source] }}{% else %}No source selected{% endif %}
       </div>
     </div>
-    {% if settings.source == 'registrar_api' or settings.source == 'registry_czds' %}
+    {% if settings.source == 'registrar_api' %}
     <span class="badge bg-orange-lt text-orange ms-sm-auto">Integration planned</span>
+    {% elseif settings.source == 'registry_czds' and not settings.czds_email %}
+    <span class="badge bg-orange-lt text-orange ms-sm-auto">Credentials required</span>
     {% endif %}
   </div>
 </section>
@@ -48,26 +50,23 @@
 <div class="row row-cards">
   <div class="col-md-6">
     <section class="card h-100" id="registry-czds">
-      <div class="card-header d-flex justify-content-between gap-2">
-        <h2 class="card-title">ICANN CZDS</h2><span class="badge bg-orange-lt text-orange">Integration planned</span>
-      </div>
+      <div class="card-header"><h2 class="card-title">ICANN CZDS</h2></div>
       <div class="card-body">
-        <p class="text-secondary">Record the TLDs you plan to monitor through CZDS. The integration will import approved zone data when it is available.</p>
-        <ol class="text-secondary ps-3">
-          <li>Sign in to CZDS with an ICANN account and complete your CZDS profile.</li>
-          <li>Request access to each participating TLD and accept its terms.</li>
-          <li>After approval, verify that you can download the zone files through CZDS.</li>
-        </ol>
-        <div class="mb-3"><a href="https://czds.icann.org/">Open CZDS</a><span class="mx-2">·</span><a href="https://czds.icann.org/help">CZDS access guide</a></div>
-        <form method="post" action="{{ route('settings.source') }}">
+        <p class="text-secondary">Request zone access in <a href="https://czds.icann.org/">ICANN CZDS</a> and enter the TLDs approved for your account.</p>
+        <form method="post" action="{{ route('settings.source') }}" class="d-grid gap-3">
           {{ csrf.field|raw }}
           <input type="hidden" name="revision" value="{{ settings.revision }}">
           <input type="hidden" name="source" value="registry_czds">
-          <label class="form-label" for="registry-tlds">TLDs to monitor</label>
-          <input class="form-control" id="registry-tlds" name="registry_tlds" value="{{ tlds }}" placeholder="example, test" maxlength="6400" required>
-          <div class="form-hint">Separate TLDs with commas or spaces.</div>
-          <button type="submit" class="btn {{ settings.source == 'registry_czds' ? 'btn-primary' : 'btn-outline-primary' }} mt-3">{{ settings.source == 'registry_czds' ? 'Save registry TLDs' : 'Use registry CZDS' }}</button>
+          <div><label class="form-label required" for="registry-tlds">TLDs to monitor</label><input class="form-control" id="registry-tlds" name="registry_tlds" value="{{ input.registry_tlds ?? settings.registry_tlds }}" placeholder="example, test" maxlength="6400" required><div class="form-hint">Separate TLDs with commas or spaces.</div></div>
+          <div><label class="form-label required" for="czds-email">ICANN account email</label><input class="form-control" type="email" id="czds-email" name="czds_email" value="{{ input.czds_email ?? settings.czds_email }}" maxlength="249" autocomplete="off" required></div>
+          <div>
+            <label class="form-label {{ settings.czds_email ? '' : 'required' }}" for="czds-password">ICANN account password</label>
+            <input class="form-control" type="password" id="czds-password" name="czds_password" autocomplete="new-password" maxlength="1024" {{ settings.czds_email ? '' : 'required' }}>
+            {% if settings.czds_email %}<div class="form-hint">Leave blank to keep the saved password for this account.</div>{% endif %}
+          </div>
+          <div><button type="submit" class="btn {{ settings.source == 'registry_czds' ? 'btn-primary' : 'btn-outline-primary' }}">{{ settings.source == 'registry_czds' ? 'Save CZDS settings' : 'Use registry CZDS' }}</button></div>
         </form>
+        {{ _self.zoneStatus(settings.czds_refreshed_at, settings.czds_pending, settings.source == 'registry_czds' and settings.czds_email) }}
       </div>
     </section>
   </div>
@@ -81,11 +80,11 @@
           {{ csrf.field|raw }}
           <input type="hidden" name="revision" value="{{ settings.revision }}">
           <input type="hidden" name="source" value="registry_axfr">
-          <div><label class="form-label required" for="axfr-ip">AXFR server IP</label><input class="form-control" id="axfr-ip" name="axfr_ip" value="{{ axfrInput.axfr_ip ?? settings.axfr_ip }}" placeholder="192.0.2.53" maxlength="45" required></div>
-          <div><label class="form-label required" for="axfr-zones">Zones</label><input class="form-control" id="axfr-zones" name="axfr_zones" value="{{ axfrInput.axfr_zones ?? settings.axfr_zones }}" placeholder="example, test" maxlength="6400" required><div class="form-hint">Separate zones with commas or spaces.</div></div>
-          <div><button type="submit" class="btn {{ settings.source == 'registry_axfr' ? 'btn-primary' : 'btn-outline-primary' }}">{{ settings.source == 'registry_axfr' ? 'Save and refresh AXFR' : 'Import and use AXFR' }}</button></div>
+          <div><label class="form-label required" for="axfr-ip">AXFR server IP</label><input class="form-control" id="axfr-ip" name="axfr_ip" value="{{ input.axfr_ip ?? settings.axfr_ip }}" placeholder="192.0.2.53" maxlength="45" required></div>
+          <div><label class="form-label required" for="axfr-zones">Zones</label><input class="form-control" id="axfr-zones" name="axfr_zones" value="{{ input.axfr_zones ?? settings.axfr_zones }}" placeholder="example, test" maxlength="6400" required><div class="form-hint">Separate zones with commas or spaces.</div></div>
+          <div><button type="submit" class="btn {{ settings.source == 'registry_axfr' ? 'btn-primary' : 'btn-outline-primary' }}">{{ settings.source == 'registry_axfr' ? 'Save AXFR settings' : 'Use AXFR' }}</button></div>
         </form>
-        {% if settings.axfr_refreshed_at %}<div class="form-hint mt-2">Last successful transfer {{ settings.axfr_refreshed_at|date('Y-m-d H:i', 'UTC') }} UTC.</div>{% endif %}
+        {{ _self.zoneStatus(settings.axfr_refreshed_at, settings.axfr_pending, settings.source == 'registry_axfr') }}
       </div>
     </section>
   </div>
@@ -138,3 +137,9 @@
 {% endif %}
 {% endif %}
 {% endblock %}
+
+{% macro zoneStatus(refreshedAt, pending, active) %}
+<div class="form-hint mt-3">The hourly worker refreshes the active inventory daily and keeps the last successful copy if a download fails.</div>
+{% if refreshedAt %}<div class="form-hint mt-1">Last successful import {{ refreshedAt|date('Y-m-d H:i', 'UTC') }} UTC.</div>{% endif %}
+{% if active and (pending or not refreshedAt) %}<div class="form-hint mt-1">Import queued for the next worker run.</div>{% endif %}
+{% endmacro %}
