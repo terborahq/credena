@@ -24,12 +24,18 @@ final class Monitoring extends Store
         try {
             return $this->row("SELECT CASE WHEN s.source IS NULL AND a.id IS NOT NULL THEN 'registry_axfr' ELSE s.source END AS source,
                 s.registry_tlds, s.revision, a.server_ip AS axfr_ip, a.zones AS axfr_zones,
-                a.fingerprint AS axfr_fingerprint, a.refreshed_at AS axfr_refreshed_at,
+                COALESCE(ax.refreshed_at, a.refreshed_at) AS axfr_refreshed_at,
+                ax.refresh_pending AS axfr_pending, ax.cache_id AS axfr_cache_id,
+                c.email AS czds_email, cz.refreshed_at AS czds_refreshed_at,
+                cz.refresh_pending AS czds_pending, cz.cache_id AS czds_cache_id,
                 EXISTS (SELECT 1 FROM monitored_domains WHERE source = 'registrar_csv') AS csv_available
-                FROM monitoring_settings s LEFT JOIN monitoring_axfr a ON a.id = s.id WHERE s.id = 1");
+                FROM monitoring_settings s LEFT JOIN monitoring_axfr a ON a.id = s.id
+                LEFT JOIN monitoring_czds c ON c.id = s.id
+                LEFT JOIN monitoring_zone_cache ax ON ax.source_name = 'registry_axfr'
+                LEFT JOIN monitoring_zone_cache cz ON cz.source_name = 'registry_czds' WHERE s.id = 1");
         } catch (PDOException $error) {
             $missingTable = in_array($error->getCode(), ['42S02', '42P01'], true)
-                || ($error->getCode() === 'HY000' && preg_match('/no such table: monitoring_(settings|axfr)\b/', $error->getMessage()));
+                || ($error->getCode() === 'HY000' && preg_match('/no such table: monitoring_(settings|axfr|czds|zone_cache)\b/', $error->getMessage()));
             if (!$missingTable) {
                 throw $error;
             }
@@ -53,6 +59,12 @@ final class Monitoring extends Store
         $fields = $axfr ? 'd.tld, NULL AS registrar_iana_id, NULL AS status' : 'm.tld, m.registrar_iana_id, m.status';
         $domains = $this->rows('SELECT d.domain, ' . $fields
             . $from . $details . $where . " ORDER BY d.domain LIMIT $limit OFFSET $offset", $params);
+        if ($source === 'registry_czds') {
+            foreach ($domains as &$domain) {
+                $domain['tld'] = self::domainTld($domain['domain']);
+            }
+            unset($domain);
+        }
         return compact('domains', 'total', 'page', 'pages', 'offset');
     }
 
@@ -133,49 +145,114 @@ final class Monitoring extends Store
             FROM monitoring_runs WHERE run_key LIKE ? ORDER BY id DESC LIMIT 1', ['worker:' . $feedKey . ':%']);
     }
 
-    public function selectSource(string $source, ?string $tlds, int $revision): void
+    public function selectSource(string $source, int $revision): void
     {
-        if ($source === 'registry_czds') {
-            $this->updateSettings('source = ?, registry_tlds = ?', [$source, $tlds], $revision);
-            return;
-        }
         $this->updateSettings('source = ?', [$source], $revision);
     }
 
-    public function replaceAxfr(string $server, array $zones, array $domains, int $revision): int
+    public function configureAxfr(string $server, string $zones, int $revision): void
     {
-        sort($zones, SORT_STRING);
-        sort($domains, SORT_STRING);
-        $zones = implode(', ', $zones);
-        $fingerprint = hash('sha256', implode("\n", $domains));
-        return $this->transaction(function () use ($server, $zones, $domains, $revision, $fingerprint) {
-            // Lock the same settings row used by CSV imports and monitoring intake.
+        $this->transaction(function () use ($server, $zones, $revision) {
+            // NULL with an AXFR configuration selects its inventory under the legacy source constraint.
+            $this->updateSettings('source = NULL', [], $revision);
+            if ($this->row('SELECT id FROM monitoring_axfr WHERE id = 1')) {
+                $this->query('UPDATE monitoring_axfr SET server_ip = ?, zones = ? WHERE id = 1', [$server, $zones]);
+            } else {
+                $this->query('INSERT INTO monitoring_axfr (id, server_ip, zones, fingerprint, refreshed_at) VALUES (1, ?, ?, ?, 0)',
+                    [$server, $zones, '']);
+            }
+            $this->queueZoneRefresh('registry_axfr');
+        });
+    }
+
+    public function czdsCredentials(): ?array
+    {
+        return $this->row('SELECT email, password_ciphertext FROM monitoring_czds WHERE id = 1');
+    }
+
+    public function configureCzds(string $tlds, string $email, ?string $ciphertext, int $revision): void
+    {
+        $this->transaction(function () use ($tlds, $email, $ciphertext, $revision) {
+            $this->updateSettings('source = ?, registry_tlds = ?', ['registry_czds', $tlds], $revision);
+            $saved = $this->czdsCredentials();
+            if ($ciphertext === null) {
+                if ($saved === null || $saved['email'] !== $email) {
+                    throw new InvalidArgumentException('Enter the password for this CZDS account.');
+                }
+            } elseif ($saved === null) {
+                $this->query('INSERT INTO monitoring_czds (id, email, password_ciphertext) VALUES (1, ?, ?)', [$email, $ciphertext]);
+            } else {
+                $this->query('UPDATE monitoring_czds SET email = ?, password_ciphertext = ? WHERE id = 1', [$email, $ciphertext]);
+            }
+            $this->queueZoneRefresh('registry_czds');
+        });
+    }
+
+    private function queueZoneRefresh(string $source): void
+    {
+        $this->query('UPDATE monitoring_zone_cache SET refresh_pending = 1 WHERE source_name = ?', [$source]);
+    }
+
+    public function replaceZoneInventory(string $source, int $revision, string $cacheId, string $fingerprint, iterable $domains): int
+    {
+        return $this->transaction(function () use ($source, $revision, $cacheId, $fingerprint, $domains) {
             $this->query('UPDATE monitoring_settings SET revision = revision WHERE id = 1 AND revision = ?', [$revision]);
             $settings = $this->settings();
-            if ($settings === null || (int) $settings['revision'] !== $revision) {
+            if ($settings === null || $settings['source'] !== $source || (int) $settings['revision'] !== $revision) {
                 throw new InvalidArgumentException('Monitoring settings changed. Review the current settings and try again.');
             }
-            if ($settings['axfr_fingerprint'] !== $fingerprint) {
-                $this->query('DELETE FROM monitoring_axfr_domains');
-                foreach (array_chunk($domains, self::CSV_BATCH_SIZE) as $batch) {
-                    $params = [];
-                    foreach ($batch as $domain) {
-                        array_push($params, $domain, substr($domain, strrpos($domain, '.') + 1));
-                    }
-                    $values = implode(',', array_fill(0, count($batch), '(?,?)'));
-                    $this->query("INSERT INTO monitoring_axfr_domains (domain, tld) VALUES $values", $params);
+            $cache = $this->row('SELECT fingerprint FROM monitoring_zone_cache WHERE source_name = ?', [$source]);
+            $axfr = $source === 'registry_axfr';
+            if (($cache['fingerprint'] ?? null) !== $fingerprint) {
+                if ($axfr) {
+                    $this->query('DELETE FROM monitoring_axfr_domains');
+                } else {
+                    $this->query('DELETE FROM monitored_domains WHERE source = ?', [$source]);
                 }
+                $batch = [];
+                foreach ($domains as $domain) {
+                    $batch[] = $domain;
+                    if (count($batch) === self::CSV_BATCH_SIZE) {
+                        $this->insertZoneBatch($source, $batch);
+                        $batch = [];
+                    }
+                }
+                if ($batch) {
+                    $this->insertZoneBatch($source, $batch);
+                }
+                $this->query('UPDATE monitoring_settings SET revision = revision + 1 WHERE id = 1');
+                $revision++;
             }
-            if ($settings['source'] !== 'registry_axfr' || $settings['axfr_fingerprint'] !== $fingerprint
-                || $settings['axfr_ip'] !== $server || $settings['axfr_zones'] !== $zones) {
-                // NULL with a saved AXFR configuration selects its inventory without changing legacy constraints.
-                $this->updateSettings('source = NULL', [], $revision);
+            $now = time();
+            if ($axfr) {
+                $this->query('UPDATE monitoring_axfr SET fingerprint = ?, refreshed_at = ? WHERE id = 1', [$fingerprint, $now]);
             }
-            $this->query('DELETE FROM monitoring_axfr WHERE id = 1');
-            $this->query('INSERT INTO monitoring_axfr (id, server_ip, zones, fingerprint, refreshed_at) VALUES (1, ?, ?, ?, ?)',
-                [$server, $zones, $fingerprint, time()]);
-            return count($domains);
+            $this->query('DELETE FROM monitoring_zone_cache WHERE source_name = ?', [$source]);
+            $this->query('INSERT INTO monitoring_zone_cache (source_name, cache_id, fingerprint, refreshed_at) VALUES (?, ?, ?, ?)',
+                [$source, $cacheId, $fingerprint, $now]);
+            return $this->inventoryCount($revision);
         });
+    }
+
+    private function insertZoneBatch(string $source, array $batch): void
+    {
+        $axfr = $source === 'registry_axfr';
+        $table = $axfr ? 'monitoring_axfr_domains' : 'monitored_domains';
+        $columns = $axfr ? 'domain, tld' : 'source, domain';
+        $params = [];
+        foreach ($batch as $domain) {
+            array_push($params, ...($axfr ? [$domain, self::domainTld($domain)] : [$source, $domain]));
+        }
+        $values = implode(',', array_fill(0, count($batch), '(?,?)'));
+        $mysql = $this->pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql';
+        $keys = $axfr ? 'domain' : 'source, domain';
+        $ignore = $mysql ? " ON DUPLICATE KEY UPDATE domain = $table.domain" : " ON CONFLICT ($keys) DO NOTHING";
+        $this->query("INSERT INTO $table ($columns) VALUES $values" . $ignore, $params);
+    }
+
+    private static function domainTld(string $domain): string
+    {
+        return substr($domain, strrpos($domain, '.') + 1);
     }
 
     private function activeInventoryFrom(): string

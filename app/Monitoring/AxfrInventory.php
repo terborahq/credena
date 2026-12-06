@@ -20,8 +20,6 @@ use UnexpectedValueException;
 
 final class AxfrInventory
 {
-    public const REFRESH_INTERVAL = 86400;
-
     public static function zones(mixed $input): array
     {
         $names = Input::text($input, 'AXFR zones', 6400);
@@ -41,35 +39,48 @@ final class AxfrInventory
         return array_map('strval', array_keys($normalized));
     }
 
-    public function fetch(string $server, array $zones): array
+    public static function serverAddress(mixed $input): string
     {
+        $server = Input::text($input, 'AXFR server IP', 45);
         $address = filter_var($server, FILTER_VALIDATE_IP) ? inet_pton($server) : false;
         if ($address === false || trim($address, "\0") === '') {
             throw new InvalidArgumentException('Enter the authorized DNS server’s IPv4 or IPv6 address.');
         }
+        return $server;
+    }
+
+    public function download(string $server, array $zones, string $directory): iterable
+    {
+        $server = self::serverAddress($server);
         $endpoint = str_contains($server, ':') ? "tcp://[$server]:53" : "tcp://$server:53";
-        $deadline = microtime(true) + 120;
-        $domains = [];
+        $deadline = microtime(true) + 1200;
         foreach ($zones as $zone) {
-            $remaining = $deadline - microtime(true);
-            $socket = $remaining > 0 ? @stream_socket_client($endpoint, $code, $error, min(5, $remaining)) : false;
-            if ($socket === false) {
-                throw new RuntimeException("Could not connect to the AXFR server for $zone on TCP port 53.");
+            $file = @fopen("$directory/$zone.axfr", 'xb');
+            if ($file === false) {
+                throw new RuntimeException("Could not stage the AXFR download for $zone.");
             }
+            $remaining = $deadline - microtime(true);
+            $socket = $remaining > 0 ? @stream_socket_client($endpoint, $code, $message, min(5, $remaining)) : false;
             try {
-                foreach ($this->transfer($socket, $zone, $deadline) as $domain) {
-                    $domains[$domain] = true;
+                if ($socket === false) {
+                    throw new RuntimeException('Could not connect to the server on TCP port 53.');
+                }
+                yield from $this->transfer($socket, $file, $zone, $deadline);
+                if (!fflush($file)) {
+                    throw new RuntimeException('Could not save the zone transfer.');
                 }
             } catch (RuntimeException | InvalidArgumentException $error) {
                 throw new RuntimeException("AXFR failed for $zone. " . $error->getMessage(), previous: $error);
             } finally {
-                fclose($socket);
+                if ($socket !== false) {
+                    fclose($socket);
+                }
+                fclose($file);
             }
         }
-        return array_keys($domains);
     }
 
-    private function transfer($socket, string $zone, float $deadline): iterable
+    private function transfer($socket, $file, string $zone, float $deadline): iterable
     {
         $id = random_int(0, 65535);
         $query = (new MessageFactory())->create(MessageTypes::QUERY);
@@ -95,11 +106,15 @@ final class AxfrInventory
         $soa = null;
         $suffix = '.' . $zone;
         while (true) {
-            $length = unpack('nlength', self::read($socket, 2, $deadline))['length'];
+            $size = self::read($socket, 2, $deadline);
+            $length = unpack('nlength', $size)['length'];
             if ($length < 12) {
                 throw new RuntimeException('The server returned an invalid DNS message.');
             }
             $frame = self::read($socket, $length, $deadline);
+            if (fwrite($file, $size . $frame) !== $length + 2) {
+                throw new RuntimeException('Could not cache the zone transfer.');
+            }
             try {
                 $reply = $decoder->decode($frame);
             } catch (UnexpectedValueException | InvalidArgumentException) {
@@ -134,8 +149,8 @@ final class AxfrInventory
                     }
                 } elseif ($soa === null || $record->getType() === ResourceTypes::SOA) {
                     throw new RuntimeException('The transfer did not begin and end with the zone’s SOA.');
-                } elseif ($record->getType() === ResourceTypes::NS && $record->getClass() === ResourceClasses::IN && str_ends_with($name, $suffix)
-                    && !str_contains(substr($name, 0, -strlen($suffix)), '.') && filter_var($name, FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME)) {
+                } elseif ($record->getType() === ResourceTypes::NS && $record->getClass() === ResourceClasses::IN
+                    && ZoneInventory::isDelegation($name, $suffix)) {
                     yield $name;
                 }
             }

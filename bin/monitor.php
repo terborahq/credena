@@ -9,9 +9,9 @@ use App\Lib\DomainEvidence;
 use App\Models\CaseStore;
 use App\Models\Coverage;
 use App\Models\Monitoring;
-use App\Monitoring\AxfrInventory;
 use App\Monitoring\FeedRegistry;
 use App\Monitoring\Monitor;
+use App\Monitoring\ZoneInventory;
 use Swoole\Coroutine;
 
 $root = dirname(__DIR__);
@@ -33,18 +33,17 @@ try {
     }
     $pdo->query('SELECT detection_id FROM monitoring_evidence WHERE 1 = 0');
     $success = true;
-    if ($settings['source'] === 'registry_axfr' && time() - (int) $settings['axfr_refreshed_at'] >= AxfrInventory::REFRESH_INTERVAL) {
-        try {
-            $zones = AxfrInventory::zones($settings['axfr_zones']);
-            $domains = (new AxfrInventory())->fetch($settings['axfr_ip'], $zones);
-            $count = $inventory->replaceAxfr($settings['axfr_ip'], $zones, $domains, (int) $settings['revision']);
-            fwrite(STDOUT, "AXFR inventory refreshed. $count delegated domains.\n");
-        } catch (RuntimeException | InvalidArgumentException $error) {
-            fwrite(STDERR, $error->getMessage() . " Continuing with the available inventory.\n");
-            $success = false;
+    try {
+        $count = (new ZoneInventory($inventory))->refresh($settings);
+        if ($count !== null) {
+            $source = Monitoring::SOURCES[$settings['source']];
+            fwrite(STDOUT, "$source inventory refreshed. $count delegated domains.\n");
         }
-        $settings = $inventory->settings();
+    } catch (RuntimeException | InvalidArgumentException $error) {
+        fwrite(STDERR, $error->getMessage() . " Continuing with the available inventory.\n");
+        $success = false;
     }
+    $settings = $inventory->settings();
     $feeds = FeedRegistry::discover();
     $ready = array_filter($feeds, static fn($feed) => $feed->ready());
     if ($settings['source'] === null || !$ready) {

@@ -18,7 +18,7 @@
       <div class="small text-secondary mt-1">Zones · {{ settings.axfr_zones }}</div>
       {% endif %}
     </div>
-    {% if settings.source in ['registrar_csv', 'registry_axfr'] and (total or search or error) %}
+    {% if settings.source in ['registrar_csv', 'registry_axfr', 'registry_czds'] and (total or search or error) %}
     <form class="d-flex flex-wrap gap-2" method="get" action="{{ route('domains') }}">
       <input class="form-control w-auto" type="search" name="q" value="{{ search }}" placeholder="Search domains" aria-label="Search domains" maxlength="253">
       <button class="btn btn-outline-primary" type="submit">Search</button>
@@ -57,12 +57,18 @@
     <h3>Domain inventory is unavailable</h3><p>Apply the Credena database upgrade to enable monitoring settings.</p>
     {% elseif settings.source is null %}
     <h3>Choose a monitoring source</h3><p>Workspace administrators can set up the inventory in Settings.</p>
-    {% elseif settings.source == 'registry_czds' or settings.source == 'registrar_api' %}
+    {% elseif settings.source == 'registrar_api' %}
     <h3>{{ sources[settings.source] }} integration planned</h3><p>The inventory will populate when this integration is available.</p>
     {% elseif search %}
     <h3>No matching domains</h3><p>Try searching for another name or part of a name.</p>
-    {% elseif settings.source == 'registry_axfr' %}
+    {% elseif settings.source in ['registry_axfr', 'registry_czds'] %}
+    {% if settings.source == 'registry_czds' and not settings.czds_email %}
+    <h3>CZDS credentials required</h3><p>A workspace administrator can enter the ICANN account credentials in Settings.</p>
+    {% elseif (settings.source == 'registry_axfr' and not settings.axfr_refreshed_at) or (settings.source == 'registry_czds' and not settings.czds_refreshed_at) %}
+    <h3>Waiting for the first zone import</h3><p>The hourly monitoring worker imports zones for the active source.</p>
+    {% else %}
     <h3>No delegated domains in the imported zones</h3><p>Check that the selected zone contains the names you want to monitor.</p>
+    {% endif %}
     {% else %}
     <h3>No domains imported yet</h3><p>Workspace administrators can upload an inventory in Settings.</p>
     {% if auth.admin %}<a class="btn btn-primary" href="{{ route('settings') }}#registrar-csv">{{ i.icon('settings') }} Configure CSV import</a>{% endif %}

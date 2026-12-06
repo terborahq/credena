@@ -70,13 +70,21 @@ two.example,example,,serverHold
 
 A successful import activates the CSV inventory, adds new names and fills empty fields on existing names. Imports preserve existing names and populated fields. Domain names and TLDs are normalized to ASCII DNS form. A supplied TLD must match the domain's final label. **Settings → Inspect inventory** shows the imported metadata. Feed matches appear in **Cases**.
 
-Registry CZDS and registrar JSON API are planned sources. Credena keeps the CSV inventory available when you switch sources.
+Credena keeps the CSV inventory available when you switch sources. Registrar JSON API integration is planned.
 
-### AXFR zone access
+### Registry zone inventories
+
+Select **ICANN CZDS** or **AXFR zone access** under **Settings**. The hourly monitoring worker imports the selected zones on its next run and refreshes the active source daily. It caches the downloaded zones in the private `var/zones/` directory and imports delegated names from their NS records. A failed download or import preserves the last successful inventory for that source. Check the monitoring log for any failed refreshes.
+
+#### ICANN CZDS
+
+Request and obtain access to each TLD in [ICANN CZDS](https://czds.icann.org/). Enter the approved TLDs and your ICANN account email and password, then select **Use registry CZDS**. The worker uses the official ICANN API over HTTPS and requires outbound IPv4 connectivity. It reuses validated downloads for 24 hours, including when another TLD needs a retry. The password is encrypted in the database. Keep the private `var/czds.key` file with instance backups to retain access to the saved password after a restore.
+
+#### AXFR zone access
 
 After the normal database upgrade, enter the authoritative DNS server’s IPv4 or IPv6 address and the zones to monitor under **Settings → AXFR zone access**. Allow zone transfers on TCP port 53 from Credena’s outgoing IP. Settings shows the address Caddy reports for the current request when available. Use the public egress address if NAT changes the source address seen by the DNS server.
 
-**Import and use AXFR** imports delegated names from the zone’s NS records and activates that inventory after the transfer completes. For a separately delegated subzone, enter that zone as well. The monitoring cron refreshes the active AXFR inventory after a day, retries on the next run if needed, and keeps the last successful inventory if the transfer fails.
+Select **Use AXFR** to queue the initial import. For a separately delegated subzone, enter that zone as well.
 
 ## Upgrade an existing installation
 
