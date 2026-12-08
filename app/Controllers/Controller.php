@@ -1,14 +1,15 @@
 <?php
-/**
- * Argora Foundry
+
+/*
+ * Credena
  *
- * A modular PHP boilerplate for building SaaS applications, admin panels, and control systems.
+ * Copyright (c) 2026 Association NAMINGO
+ * Copyright (c) 2026 Credena contributors
  *
- * @package    App
- * @author     Taras Kondratyuk <help@argora.org>
- * @copyright  Copyright (c) 2025 Argora
- * @license    MIT License
- * @link       https://github.com/getargora/foundry
+ * Licensed under the GNU Affero General Public License v3.0.
+ * See the LICENSE file distributed with this software for the full license text.
+ *
+ * SPDX-License-Identifier: AGPL-3.0-only
  */
 
 namespace App\Controllers;
